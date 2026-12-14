@@ -66,7 +66,7 @@ mid-duel (that would need a rebuild + replay and reshuffle every later prompt).
 |---|---|---|---|
 | **Universal** | every Main Deck card in the engine, ×1 (14,673) or ×3 (44,019) — M0 decides | every Extra Deck monster ×3 (6,903) | hand-picked |
 | **Built from your cards** (default proposal) | universal ×1 + ×3 of every card the engine says your starting cards can reach (§1.4) | every Extra Deck monster ×3 | hand-picked |
-| **NoBinder deck** | the deck's real 40–60 | *open question* (§9): the deck's own 15, or universal ×3 | draw 5 (seeded) or pick 5 |
+| **NoBinder deck** | the deck's real 40–60 | the deck's own 15 | draw 5 (seeded) or pick 5 |
 
 Measured and extrapolated cost:
 - *Measured*: Deck behaves linearly; 14,673 cards = 1.19 s creation, ~100 MB wasm heap; nothing in the Deck is
@@ -272,9 +272,10 @@ Readings to confirm:
   in the original feature list, and answer 5 keeps lingering effects).
 - Answer 4 "Yes" = both options.
 
+Follow-up (2026-12-14): a NoBinder deck uses its own 15 as Extra Deck.
+
 Still open:
-1. **NoBinder-deck source, Extra Deck**: the deck's own 15 (realistic) or universal ×3 (any line)?
-2. **Derived deck tuning**: depth 2 and the 60-candidate enabler cap are guesses; M2 shows real sizes. Acceptable as
+1. **Derived deck tuning**: depth 2 and the 60-candidate enabler cap are guesses; M2 shows real sizes. Acceptable as
    defaults with a "switch to universal ×3" escape?
-3. **Phones**: if M0 shows ×3/×3 doesn't fit a phone, is "built from your cards at Main ×1" or "NoBinder deck only"
+2. **Phones**: if M0 shows ×3/×3 doesn't fit a phone, is "built from your cards at Main ×1" or "NoBinder deck only"
    acceptable on mobile?

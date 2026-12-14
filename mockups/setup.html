@@ -293,7 +293,7 @@ $("src").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.src; });
   const nb = b.dataset.src === "nobinder";
-  $("extraNote").textContent = nb ? "the deck's own 15 (open question: or every monster, 3 copies)" : "every Extra Deck monster, 3 copies";
+  $("extraNote").textContent = nb ? "the deck's own 15" : "every Extra Deck monster, 3 copies";
   $("extraCount").textContent = nb ? "15" : "6,903";
 });
 $("copies").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) $("uniCount").textContent = b.textContent === "3" ? "44,019" : "14,673"; });
