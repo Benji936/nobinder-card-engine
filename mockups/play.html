@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combo simulator · Play (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,600..800&family=Manrope:wght@400..800&display=swap">
+<link rel="stylesheet" href="sim.css">
+<link rel="stylesheet" href="play.css">
+</head>
+<body>
+<p class="mock-note">Mockup: static page, fake data, no engine. Click a gold card, an action, or a glowing zone. <a href="index.html">All mockups</a></p>
+<header class="top">
+  <a class="brand" href="index.html">NoBinder <span>Combo simulator</span></a>
+  <nav class="steps-nav" aria-label="Simulator screens">
+    <a href="setup.html">Setup</a><a href="play.html" aria-current="page">Play</a><a href="tree.html">Lines</a>
+  </nav>
+  <span class="spacer"></span>
+  <p class="line-name"><b>Main line</b> <span class="muted" id="stepNo"></span></p>
+  <button type="button" class="btn" id="undo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h7a4 4 0 010 8H6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Undo</button>
+</header>
+
+<main class="play">
+  <section class="table" aria-label="Field">
+    <div class="opp-hand" aria-label="Opponent's hand">
+      <span class="who">Opponent</span>
+      <span class="lp">LP 8000</span>
+      <div class="fd-row" id="oppHand"></div>
+      <p class="small"><span class="opp-t">Known to you:</span> <span id="oppKnown"></span></p>
+    </div>
+    <div class="mat" id="mat" role="grid" aria-label="Field zones"></div>
+    <div class="you-bar"><span class="who">You</span><span class="lp">LP 8000</span><span class="muted small" id="phase">Turn 1 · Main Phase 1</span></div>
+    <ul class="handrow" id="hand" aria-label="Your hand"></ul>
+  </section>
+
+  <aside class="rail">
+    <section class="panel prompt" id="prompt" aria-live="polite"></section>
+    <section class="panel" aria-labelledby="chainTitle">
+      <div class="panel-head"><h2 id="chainTitle">Chain</h2><span class="muted small" id="chainNote"></span></div>
+      <ol class="chain" id="chain"></ol>
+    </section>
+    <section class="panel" aria-labelledby="logTitle">
+      <div class="panel-head"><h2 id="logTitle">Log</h2><a class="small" href="tree.html">Lines (3)</a></div>
+      <p class="notice" style="margin:10px 14px 0" id="rebuilt">Rebuilt after the engine stopped: 5 steps replayed in 2.4 s, every prompt matched.</p>
+      <ol class="log" id="log"></ol>
+      <p class="engine-ver">ocgcore-wasm@70003ac · CardScripts@35c181d · seed 1</p>
+    </section>
+  </aside>
+</main>
+
+<script type="module">
+import { name, img, esc } from "./data.js";
+const $ = (id) => document.getElementById(id);
+
+// fake engine state machine: prompt (Ash's search resolves) → idle → place prompt → idle
+const S = {
+  state: "search", picked: null, placed: null, selected: null,
+  hand: [80845034, 60764609, 24224830, 89023486],
+  field: { "M3": { id: 9674034 }, "O-S3": { id: 24207889, opp: true } },
+  chain: [{ id: 9674034, text: "Add 1 Level 1 FIRE monster from your Deck to your hand", resolving: true }],
+  log: [
+    { t: "Setup: 5 cards in hand. Opponent: 3 hand traps, There Can Be Only One face-up." , kind: "setup" },
+    { t: "You Normal Summon Snake-Eye Ash in Monster Zone 3.", note: "No opponent response possible here." },
+    { t: "Snake-Eye Ash activates (Chain Link 1).", windows: [14558127] },
+  ],
+};
+const OFFERED = {
+  80845034: [{ a: "Activate", d: "Add 1 \"Snake-Eye\" monster from your Deck to your hand" }],
+  60764609: [{ a: "Activate from hand", d: "Discard this card; add 1 \"Fiendsmith\" Spell/Trap from your Deck to your hand" }, { a: "Normal Summon", d: "To a Main Monster Zone", place: true }, { a: "Set", d: "Face-down Defense", place: true }],
+  89023486: [{ a: "Activate", d: "Place 1 \"Snake-Eye\" monster from your Deck face-up in your Spell & Trap Zone as a Continuous Spell" }],
+  90241276: [{ a: "Activate from hand", d: "Special Summon this card (\"Snake-Eye\" card on your field)" }],
+};
+const CANDIDATES = [90241276, 45663742, 9674034];
+
+// ---------- mat: MR5, opponent mirrored on top ----------
+const ROWS = [
+  [["O-Deck", "Deck"], ["O-S5", "S5"], ["O-S4", "S4"], ["O-S3", "S3"], ["O-S2", "S2"], ["O-S1", "S1"], ["O-Extra", "Extra"]],
+  [["O-GY", "GY"], ["O-M5", "M5"], ["O-M4", "M4"], ["O-M3", "M3"], ["O-M2", "M2"], ["O-M1", "M1"], ["O-Field", "Field"]],
+  [null, null, ["EMZ-L", "EMZ"], null, ["EMZ-R", "EMZ"], null, null],
+  [["Field", "Field"], ["M1", "M1"], ["M2", "M2"], ["M3", "M3"], ["M4", "M4"], ["M5", "M5"], ["GY", "GY"]],
+  [["Extra", "Extra"], ["S1", "S1 P"], ["S2", "S2"], ["S3", "S3"], ["S4", "S4"], ["S5", "S5 P"], ["Deck", "Deck"]],
+];
+function drawMat() {
+  const placing = S.state === "place";
+  const free = (k) => /^M\d$|^EMZ/.test(k) && !S.field[k] && !k.startsWith("EMZ");
+  $("mat").innerHTML = ROWS.map((r, ri) => `<div class="mrow ${ri < 2 ? "opp" : ri === 2 ? "mid" : ""}" role="row">` + r.map((s) => {
+    if (!s) return `<span class="z gap" aria-hidden="true"></span>`;
+    const [k, label] = s, c = S.field[k];
+    if (k === "Deck") return `<span class="z pile" role="gridcell" aria-label="Your Deck, 14,672 cards"><span class="facedown cardimg"></span><b>14,672</b></span>`;
+    if (k === "Extra") return `<button type="button" class="z pile" id="extraBtn" aria-label="Your Extra Deck"><span class="facedown cardimg"></span><b>2,301</b></button>`;
+    if (k === "GY") return `<span class="z pile" role="gridcell" aria-label="Your GY, empty"><span class="zl">GY</span><b>0</b></span>`;
+    if (k === "O-Deck") return `<span class="z pile opp" role="gridcell" aria-label="Opponent's Deck"><span class="facedown cardimg"></span><b>5</b></span>`;
+    if (k === "O-Extra" || k === "O-GY" || k === "O-Field") return `<span class="z opp" role="gridcell"><span class="zl">${label}</span></span>`;
+    if (c) {
+      const off = !c.opp && S.state === "idle" && OFFERED[c.id];
+      return `<button type="button" class="z card ${c.opp ? "opp" : ""} ${off ? "offered" : ""} ${S.selected === c.id ? "sel" : ""}" data-card="${c.id}" ${c.opp || !off ? 'aria-disabled="true"' : ""} aria-label="${k}: ${esc(name(c.id))}${off ? ", actions available" : ""}">${img(c.id)}</button>`;
+    }
+    if (placing && free(k)) return `<button type="button" class="z target" data-place="${k}" aria-label="Place in ${label}">${label.replace(" P", "")}</button>`;
+    return `<span class="z ${k.startsWith("O-") ? "opp" : ""} ${k.startsWith("EMZ") ? "emz" : ""}" role="gridcell"><span class="zl">${label.replace(" P", "<i title=\"Pendulum scale\">P</i>")}</span></span>`;
+  }).join("") + `</div>`).join("");
+}
+
+function drawHand() {
+  $("hand").innerHTML = S.hand.map((id) => {
+    const off = S.state === "idle" && OFFERED[id];
+    return `<li><button type="button" class="hc ${off ? "offered" : ""} ${S.selected === id ? "sel" : ""}" data-card="${id}" ${off ? "" : 'aria-disabled="true"'} aria-label="${esc(name(id))}${off ? ", actions available" : ", nothing offered now"}">${img(id)}</button></li>`;
+  }).join("");
+  $("oppHand").innerHTML = [1, 2, 3].map(() => `<span class="facedown cardimg"></span>`).join("");
+  $("oppKnown").textContent = [14558127, 23434538, 10045474].map(name).join(", ");
+}
+
+function drawPrompt() {
+  const p = $("prompt");
+  if (S.state === "search") {
+    p.innerHTML = `<div class="panel-head"><h2>Add 1 card to your hand</h2><span class="pill now">Your choice</span></div>
+      <div class="panel-body">
+        <p class="small muted">Snake-Eye Ash resolves. The engine offers <b class="txt">38 cards from your Deck</b>. Choose 1.</p>
+        <div class="search" style="margin-top:10px"><label class="sr-only" for="cf">Filter the offered cards</label>
+          <input id="cf" type="search" value="snake-ey" placeholder="Filter the offered cards"></div>
+        <p class="small muted" style="margin-top:6px">3 of 38 match "snake-ey".</p>
+        <ul class="cgrid">${CANDIDATES.map((id) => `<li><button type="button" class="cand" data-pick="${id}" aria-pressed="${S.picked === id}">${img(id)}<span>${esc(name(id))}</span></button></li>`).join("")}</ul>
+        <div class="pfoot"><span class="small" id="pickCount">${S.picked ? "1 of 1 chosen" : "0 of 1 chosen"}</span><button type="button" class="btn primary" id="confirm" ${S.picked ? "" : "disabled"}>Add to hand</button></div>
+      </div>`;
+  } else if (S.state === "place") {
+    p.innerHTML = `<div class="panel-head"><h2>Choose a zone</h2><span class="pill now">Your choice</span></div>
+      <div class="panel-body"><p class="small muted">Normal Summon Fiendsmith Engraver. The zones the engine allows glow on the field.</p>
+      <div class="pfoot"><button type="button" class="btn" id="anyZone">Any free zone</button><button type="button" class="btn" id="cancelAct">Back</button></div></div>`;
+  } else if (S.selected) {
+    const acts = OFFERED[S.selected] ?? [];
+    p.innerHTML = `<div class="panel-head"><h2>${esc(name(S.selected))}</h2><button type="button" class="icon-btn" id="desel" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2"/></svg></button></div>
+      <div class="panel-body sel-card"><div class="sc-img">${img(S.selected)}</div>
+      <ul class="acts">${acts.map((a, i) => `<li><button type="button" class="act" data-act="${i}"><b>${esc(a.a)}</b><span>${esc(a.d)}</span></button></li>`).join("")}</ul></div>
+      <p class="small muted" style="padding:0 14px 14px">Only what the engine offers for this card right now.</p>`;
+  } else {
+    const n = S.hand.filter((id) => OFFERED[id]).length + Object.values(S.field).filter((c) => !c.opp && OFFERED[c.id]).length;
+    p.innerHTML = `<div class="panel-head"><h2>Your move</h2><span class="pill now">${n} cards can act</span></div>
+      <div class="panel-body"><p class="small muted">Cards with a gold edge have actions the engine offers now. Pick one to see them.</p>
+      <div class="pfoot"><button type="button" class="btn" id="extraOpen">Extra Deck summons</button><button type="button" class="btn" id="endTurn">End the turn</button></div>
+      <p class="notice" id="extraNote" hidden style="margin-top:10px">With this board the engine offers no Extra Deck summon.</p></div>`;
+  }
+}
+
+function drawChain() {
+  $("chain").innerHTML = S.chain.length ? S.chain.map((c, i) => `<li class="${c.resolving ? "resolving" : ""} ${c.opp ? "opp" : ""}"><span class="cl">${i + 1}</span>${img(c.id)}<div><b>${esc(name(c.id))}</b><span>${esc(c.text)}</span></div>${c.resolving ? '<span class="pill now">Resolving</span>' : ""}</li>`).join("")
+    : `<li class="empty muted small">No chain. Open game state.</li>`;
+  $("chainNote").textContent = S.chain.length ? `${S.chain.length} link` : "";
+}
+
+function drawLog() {
+  $("log").innerHTML = S.log.map((l, i) => `<li class="${l.kind ?? ""}"><span class="n">${i}</span><div><p>${esc(l.t)}</p>${l.note ? `<p class="small muted">${esc(l.note)}</p>` : ""}
+    ${(l.windows ?? []).map((w) => `<a class="whatif" href="tree.html#ash"><span class="dot"></span>${esc(name(w))} could respond here<span class="go">Open this line</span></a>`).join("")}</div></li>`).join("")
+    + (S.state === "search" || S.state === "place" ? `<li class="now"><span class="n">${S.log.length}</span><p>Waiting for your choice…</p></li>` : "");
+  $("stepNo").textContent = `step ${S.log.length} of ${S.log.length}`;
+  $("log").scrollTop = 1e6;
+}
+
+const draw = () => { drawMat(); drawHand(); drawPrompt(); drawChain(); drawLog(); };
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a"); if (!t) return;
+  if (t.dataset.pick) { S.picked = +t.dataset.pick; drawPrompt(); }
+  else if (t.id === "confirm") {
+    S.hand.push(S.picked); S.chain = []; S.state = "idle";
+    S.log.push({ t: `${name(S.picked)} is added to your hand. Chain resolved.` }); draw();
+  } else if (t.dataset.card && t.getAttribute("aria-disabled") !== "true") { S.selected = +t.dataset.card; draw(); }
+  else if (t.id === "desel") { S.selected = null; draw(); }
+  else if (t.dataset.act != null) {
+    const a = OFFERED[S.selected][+t.dataset.act];
+    if (a.place) { S.state = "place"; S.pendingAct = a.a; draw(); }
+    else {
+      S.chain = [{ id: S.selected, text: a.d }];
+      S.log.push({ t: `${name(S.selected)} activates (Chain Link 1).`, windows: [14558127] });
+      S.selected = null; S.state = "idle"; draw();
+    }
+  } else if (t.dataset.place || t.id === "anyZone") {
+    const z = t.dataset.place ?? "M2";
+    S.field[z] = { id: S.selected }; S.hand = S.hand.filter((x) => x !== S.selected);
+    S.log.push({ t: `You ${S.pendingAct === "Set" ? "Set" : "Normal Summon"} ${name(S.selected)} in Monster Zone ${z.slice(1)}.`, note: "The engine offered no opponent response here." });
+    S.selected = null; S.state = "idle"; draw();
+  } else if (t.id === "cancelAct") { S.state = "idle"; draw(); }
+  else if (t.id === "extraOpen" || t.id === "extraBtn") { const n = $("extraNote"); if (n) n.hidden = false; }
+  else if (t.id === "undo") { location.reload(); }
+});
+draw();
+</script>
+</body>
+</html>

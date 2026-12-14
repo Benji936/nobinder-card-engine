@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Combo simulator · Mobile (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,600..800&family=Manrope:wght@400..800&display=swap">
+<link rel="stylesheet" href="sim.css">
+<style>
+  /* Phone layout of the play view. On a wide screen it stays a phone-width column. */
+  body { min-height: 100dvh; }
+  .phone { max-width: 430px; margin: 0 auto; min-height: calc(100dvh - 29px); display: flex; flex-direction: column; border-inline: 1px solid var(--c-border); }
+  .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--c-bg); border-bottom: 1px solid var(--c-border); }
+  .bar .ttl { flex: 1; min-width: 0; }
+  .bar .ttl b { display: block; font: 700 var(--fs-body)/1.1 var(--font-display); font-stretch: 87.5%; }
+  .bar .ttl span { font-size: var(--fs-xs); color: var(--c-muted); }
+  .bar .btn { min-height: 44px; min-width: 44px; padding: 0 10px; }
+
+  .field { padding: 10px 8px 6px; background: radial-gradient(120% 80% at 50% 50%, #17191c 0%, #101113 70%); }
+  .side { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 6px; font-size: var(--fs-xs); }
+  .side .who { font: 700 var(--fs-body-sm)/1 var(--font-display); font-stretch: 87.5%; }
+  .side.o .who { color: var(--c-trade); } .side.y .who { color: var(--c-accent); }
+  .fd { display: inline-flex; gap: 3px; } .fd .cardimg { width: 16px; outline: 1px solid color-mix(in srgb, var(--c-trade) 55%, transparent); }
+  .mat { display: grid; gap: 4px; --s: calc((min(100vw, 430px) - 16px - 24px) / 7); }
+  .mrow { display: grid; grid-template-columns: repeat(7, var(--s)); gap: 4px; justify-content: center; }
+  .z { position: relative; aspect-ratio: 59/86; border-radius: 3px; background: var(--c-well); border: 1px solid #23262b; box-shadow: inset 0 1px 3px rgb(0 0 0 / .6);
+    display: grid; place-items: center; font-size: 9px; font-weight: 700; color: #565a62; padding: 0; }
+  .z.gap { visibility: hidden; }
+  .z.o { background: color-mix(in srgb, var(--c-trade) 4%, var(--c-well)); }
+  .z.emz { border-color: color-mix(in srgb, var(--c-mutual) 35%, #23262b); }
+  .z.c { border: 0; box-shadow: none; background: none; }
+  .z.c .cardimg { width: 100%; height: 100%; }
+  .z.c.o .cardimg { transform: rotate(180deg); outline: 1px solid color-mix(in srgb, var(--c-trade) 55%, transparent); }
+  .z b { position: absolute; bottom: 2px; right: 2px; padding: 0 3px; border-radius: 2px; background: rgb(0 0 0 / .75); font-size: 9px; color: var(--c-text); }
+  .mid { margin: 2px 0; }
+  .oppsum { display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin-bottom: 6px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--c-trade) 35%, var(--c-border));
+    border-radius: var(--r-sm); background: color-mix(in srgb, var(--c-trade) 5%, var(--c-well)); color: var(--c-text); font-size: var(--fs-xs); align-items: center; cursor: pointer; }
+  .mat:not(.open) .mrow.o { display: none; }
+  .hand { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px 10px; scroll-snap-type: x mandatory; border-top: 1px solid var(--c-border); }
+  .hand button { flex: none; width: 58px; padding: 0; border: 0; background: none; scroll-snap-align: start; }
+  .hand .dim .cardimg { filter: saturate(.5) brightness(.7); }
+
+  .sheet { flex: 1; display: flex; flex-direction: column; border-top: 1px solid color-mix(in srgb, var(--c-accent) 45%, var(--c-border)); border-radius: 14px 14px 0 0;
+    background: var(--c-surface); margin-top: -2px; box-shadow: 0 -8px 24px rgb(0 0 0 / .4); }
+  .grab { width: 36px; height: 4px; margin: 8px auto 2px; border-radius: 2px; background: var(--c-border); }
+  .tabs { display: flex; gap: 2px; margin: 6px 12px 0; padding: 2px; border-radius: var(--r-sm); background: var(--c-well); }
+  .tabs button { flex: 1; min-height: 40px; border: 0; background: none; border-radius: var(--r-xs); color: var(--c-muted); font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--c-surface-2); color: var(--c-text); }
+  .tabs .badge { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: var(--c-trade); color: var(--c-on-accent); font-size: 10px; }
+  .pane { padding: 12px; flex: 1; }
+  .pane h2 { font-size: var(--fs-md); }
+  .cands { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .cand { padding: 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; text-align: left; cursor: pointer; min-height: 44px; }
+  .cand[aria-pressed="true"] { border-color: var(--c-accent); background: color-mix(in srgb, var(--c-accent) 10%, transparent); }
+  .cand span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px; font-size: 11px; line-height: 1.25; }
+  .confirm { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--c-surface); border-top: 1px solid var(--c-border); }
+  .confirm .btn.primary { flex: 1; min-height: 48px; }
+  .log { list-style: none; margin: 0; padding: 0; }
+  .log li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid #25282d; font-size: var(--fs-body-sm); }
+  .log .n { color: var(--c-muted); font-weight: 700; font-size: var(--fs-xs); }
+  .whatif { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-height: 44px; padding: 6px 10px; border-radius: var(--r-sm); text-decoration: none;
+    border: 1px solid color-mix(in srgb, var(--c-trade) 45%, transparent); color: var(--c-trade); font-size: var(--fs-xs); font-weight: 700; }
+  .whatif .go { margin-left: auto; color: var(--c-text); text-decoration: underline; font-weight: 600; }
+  .chain li { display: grid; grid-template-columns: 20px 32px 1fr; gap: 8px; align-items: center; padding: 6px; border-radius: var(--r-sm); background: var(--c-well); list-style: none; font-size: var(--fs-body-sm); }
+  .chain { margin: 10px 0 0; padding: 0; }
+  .chain .cardimg { width: 32px; }
+  .lines li { list-style: none; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--c-border); border-radius: var(--r-lg); font-size: var(--fs-body-sm); }
+  .lines { padding: 0; margin: 10px 0 0; }
+  .lines li.cur { border-color: var(--c-accent); }
+  .lines span { display: block; font-size: var(--fs-xs); color: var(--c-muted); }
+</style>
+</head>
+<body>
+<p class="mock-note">Mockup: phone layout of Play, fake data. <a href="index.html">All mockups</a></p>
+<div class="phone">
+  <header class="bar">
+    <a class="btn" href="setup.html" aria-label="Back to setup"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></a>
+    <div class="ttl"><b>Main line</b><span>Step 3 · Turn 1 · Main Phase 1</span></div>
+    <button type="button" class="btn" aria-label="Undo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h7a4 4 0 010 8H6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+  </header>
+
+  <section class="field" aria-label="Field">
+    <div class="side o"><span class="who">Opponent</span><span class="fd" aria-label="3 cards in hand: Ash Blossom, Maxx C, Infinite Impermanence"><span class="facedown cardimg"></span><span class="facedown cardimg"></span><span class="facedown cardimg"></span></span><span class="muted">LP 8000</span></div>
+    <button type="button" class="oppsum" id="oppToggle" aria-expanded="false" aria-controls="mat"><span>Their field: There Can Be Only One (S3)</span><span class="muted">Show</span></button>
+    <div class="mat" id="mat"></div>
+    <div class="side y" style="padding-top:6px"><span class="who">You</span><span class="muted">LP 8000 · Deck 14,672</span></div>
+  </section>
+  <div class="hand" id="hand" aria-label="Your hand"></div>
+
+  <section class="sheet" aria-label="Current prompt and history">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" data-tab="prompt">Choice</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="chain">Chain</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="log">Log<span class="badge" aria-label="1 what if">1</span></button>
+      <button type="button" role="tab" aria-selected="false" data-tab="lines">Lines</button>
+    </div>
+    <div class="pane" id="pane"></div>
+  </section>
+</div>
+
+<script type="module">
+import { name, img, esc } from "./data.js";
+const $ = (id) => document.getElementById(id);
+const ROWS = [
+  [["d", "5", "o"], ["", "S5", "o"], ["", "S4", "o"], ["c", 24207889, "o"], ["", "S2", "o"], ["", "S1", "o"], ["", "Ex", "o"]],
+  [["", "GY", "o"], ["", "M5", "o"], ["", "M4", "o"], ["", "M3", "o"], ["", "M2", "o"], ["", "M1", "o"], ["", "Fd", "o"]],
+  [null, null, ["", "EMZ", "emz"], null, ["", "EMZ", "emz"], null, null],
+  [["", "Fd", ""], ["", "M1", ""], ["", "M2", ""], ["c", 9674034, ""], ["", "M4", ""], ["", "M5", ""], ["", "GY", ""]],
+  [["d", "2,301", ""], ["", "S1", ""], ["", "S2", ""], ["", "S3", ""], ["", "S4", ""], ["", "S5", ""], ["d", "14,672", ""]],
+];
+$("mat").innerHTML = ROWS.map((r, i) => `<div class="mrow ${i === 2 ? "mid" : ""} ${i < 2 ? "o" : ""}">` + r.map((s) => {
+  if (!s) return `<span class="z gap"></span>`;
+  const [k, v, cls] = s;
+  if (k === "c") return `<span class="z c ${cls}">${img(v)}</span>`;
+  if (k === "d") return `<span class="z c ${cls}"><span class="facedown cardimg"></span><b>${v}</b></span>`;
+  return `<span class="z ${cls}">${v}</span>`;
+}).join("") + `</div>`).join("");
+$("hand").innerHTML = [80845034, 60764609, 24224830, 89023486].map((id) => `<button type="button" class="dim" aria-disabled="true" aria-label="${esc(name(id))}, nothing offered during this choice">${img(id)}</button>`).join("");
+
+let picked = null;
+const PANES = {
+  prompt: () => `<h2>Add 1 card to your hand</h2><p class="small muted">Snake-Eye Ash resolves. 38 offered from your Deck; 3 match "snake-ey".</p>
+    <div class="search" style="margin-top:10px"><label class="sr-only" for="cf">Filter</label><input id="cf" type="search" value="snake-ey"></div>
+    <div class="cands">${[90241276, 45663742, 9674034].map((id) => `<button type="button" class="cand" data-pick="${id}" aria-pressed="${picked === id}">${img(id)}<span>${esc(name(id))}</span></button>`).join("")}</div>
+    <div class="confirm" style="margin:12px -12px -12px"><span class="small">${picked ? "1 of 1" : "0 of 1"}</span><button type="button" class="btn primary" ${picked ? "" : "disabled"}>Add to hand</button></div>`,
+  chain: () => `<h2>Chain</h2><ol class="chain"><li><b>1</b>${img(9674034)}<div><b>Snake-Eye Ash</b><br><span class="muted small">Add 1 Level 1 FIRE monster from your Deck</span></div></li></ol>`,
+  log: () => `<ol class="log">
+    <li><span class="n">0</span><p class="muted">Setup: 5 cards in hand. Opponent: 3 hand traps, There Can Be Only One.</p></li>
+    <li><span class="n">1</span><p>You Normal Summon Snake-Eye Ash in Monster Zone 3.</p></li>
+    <li><span class="n">2</span><div><p>Snake-Eye Ash activates (Chain Link 1).</p><a class="whatif" href="tree.html#ash">Ash Blossom could respond<span class="go">Open line</span></a></div></li>
+    <li><span class="n">3</span><p style="color:var(--c-accent)">Waiting for your choice…</p></li></ol>`,
+  lines: () => `<ul class="lines"><li class="cur"><b>Main line</b><span>You are here, step 3</span></li><li><b>Ash Blossom at step 3, Called by the Grave</b><span>21 steps, finished</span></li><li><b>Ash Blossom at step 3, no response</b><span>9 steps, finished</span></li></ul><a class="small" href="tree.html">Compare end boards</a>`,
+};
+let tab = "prompt";
+const draw = () => { $("pane").innerHTML = PANES[tab](); document.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab))); };
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.id === "oppToggle") { const o = $("mat").classList.toggle("open"); t.setAttribute("aria-expanded", String(o)); t.lastElementChild.textContent = o ? "Hide" : "Show"; }
+  else if (t.dataset.tab) { tab = t.dataset.tab; draw(); }
+  else if (t.dataset.pick) { picked = +t.dataset.pick; draw(); }
+});
+draw();
+</script>
+</body>
+</html>

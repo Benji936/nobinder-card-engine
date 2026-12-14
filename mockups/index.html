@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combo simulator mockups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,600..800&family=Manrope:wght@400..800&display=swap">
+<link rel="stylesheet" href="sim.css">
+<style>
+  main { max-width: 680px; margin: 10vh auto 0; padding: 0 24px 48px; }
+  h1 { font-size: 2.4rem; line-height: 1.05; }
+  main > p { margin: 12px 0 24px; color: var(--c-muted); font-size: var(--fs-md); }
+  ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  li a { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 14px 16px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-surface); color: var(--c-text); text-decoration: none; }
+  li a:hover { border-color: var(--c-accent); }
+  li b { font: 700 var(--fs-lg)/1.2 var(--font-display); font-stretch: 87.5%; }
+  li span { grid-column: 1; color: var(--c-muted); font-size: var(--fs-body-sm); }
+  .foot { margin-top: 24px; font-size: var(--fs-sm); color: var(--c-muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Combo simulator mockups</h1>
+  <p>Static screens with fake data for review. No engine runs here. The plan is in docs/COMBO-SIM-PLAN.md.</p>
+  <ol>
+    <li><a href="setup.html"><b>Setup</b><span>Your hand, your starting board, the opponent's hand traps and floodgates.</span></a></li>
+    <li><a href="play.html"><b>Play</b><span>The field, what the engine offers for a card, the current choice, the chain and the log.</span></a></li>
+    <li><a href="tree.html"><b>Lines</b><span>The main line and the lines where the opponent responds, with end boards side by side.</span></a></li>
+    <li><a href="mobile.html"><b>Phone</b><span>Play at 375 px: field on top, the current choice in a sheet.</span></a></li>
+  </ol>
+  <p class="foot">Gold: something you can do now. Orange: the opponent. Blue: resolved or for information. Red: an error or a partial result.</p>
+</main>
+</body>
+</html>
