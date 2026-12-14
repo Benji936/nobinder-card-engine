@@ -153,6 +153,17 @@ async function removeAdded(c: number) {
   const k = work.setup.hand.lastIndexOf(c);
   if (k >= 0) { work.setup.hand.splice(k, 1); await rebuild(); }
 }
+/** Put an Extra Deck monster from the board check into the duel's Extra Deck (not a step), then start its summon. */
+async function pullExtra(c: number) {
+  closeMenu();
+  if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; }
+  const last = work.log.at(-1);
+  if (last) last.extra = [...(last.extra ?? []), c]; else if (work.setup.extra.mode === "list") work.setup.extra.cards.push(c);
+  await rebuild(`Bringing ${nm(c)} into your Extra Deck…`);
+  const i = st?.prompt?.kind === "SELECT_IDLECMD" ? st.prompt.msg.special_summons.findIndex((x: any) => x.code === c && x.location === 64) : -1;
+  if (i >= 0) await answer({ t: "idle", action: "spsummon", index: i });
+  else toast(`The engine doesn't allow ${nm(c)} here (the board check is approximate). It stays in your Extra Deck.`);
+}
 const addedCodes = () => [...work.setup.hand, ...work.log.flatMap((l) => l.adds ?? [])];
 
 async function undo() {
@@ -163,6 +174,8 @@ async function undo() {
   const dropped = work.log.slice(g.start - 1, base).flatMap((l) => l.adds ?? []);
   // cards you added stay in your hand: they move to the answer before
   if (dropped.length) { const prev = log.at(-1); if (prev) prev.adds = [...(prev.adds ?? []), ...dropped]; else work.setup.hand.push(...dropped); }
+  const pulled = work.log.slice(g.start - 1, base).flatMap((l) => l.extra ?? []);
+  if (pulled.length) { const prev = log.at(-1); if (prev) prev.extra = [...(prev.extra ?? []), ...pulled]; else if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...pulled); }
   work.log = log; viewAt = null;
   await rebuild("Undoing…");
 }
@@ -504,8 +517,20 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
     const cards: any[] = loc === 16 ? P.grave : loc === 32 ? P.banished : [];
     const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
     const listed = cards.length ? `<div class="grp">All ${cards.length}</div><div class="text">${cards.map((c) => esc(nm(c.code))).join("\n")}</div>` : "";
-    openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)${loc === 64 ? (work.setup.extra.mode === "list" ? " · only the cards in your Extra Deck list (change it in Deck)" : " · every Extra Deck monster") : ""}</small></div></div>${byGroup || `<div class="grp">No action from here right now</div>`}${listed}`, x, y, el);
+    const more = loc === 64 && work.setup.extra.mode === "list" && st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
+    openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)</small></div></div>${byGroup || (more ? "" : `<div class="grp">No action from here right now</div>`)}${more ? `<div id="more"><div class="grp">Checking every Extra Deck monster against your board…</div></div>` : ""}${listed}`, x, y, el);
+    if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
   }
+}
+/** Every Extra Deck monster the current board can summon (separate check in the worker), listed under the Extra Deck menu. */
+async function moreSummons(have: Set<number>) {
+  const r = await call({ op: "summons" });
+  const host = document.getElementById("more"); if (!host || menu.hidden) return;
+  if (r.error) { host.innerHTML = `<div class="grp">Board check failed: ${esc(r.error)}</div>`; return; }
+  const codes = [...new Set<number>(r.summons)].filter((c) => !have.has(c)).sort((a, b) => nm(a).localeCompare(nm(b)));
+  host.innerHTML = `<div class="grp">${codes.length ? `Also summonable with this board (${codes.length})` : "No other Extra Deck monster fits this board"}</div>`
+    + codes.map((c) => `<button type="button" role="menuitem" class="legal" data-pull="${c}"><b>${esc(nm(c))}</b><span>${typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion"} · ${esc(texts[c]?.[0]?.split("\n")[0] ?? "")}</span></button>`).join("");
+  const r2 = menu.getBoundingClientRect(); if (r2.bottom > innerHeight - 8) menu.style.top = `${Math.max(8, innerHeight - r2.height - 8)}px`;
 }
 document.addEventListener("contextmenu", (e) => {
   const el = (e.target as HTMLElement).closest("[data-card],[data-pile]") as HTMLElement | null;
@@ -541,10 +566,10 @@ function deckPop() {
     <span class="lbl">Main Deck</span><div class="seg"><button type="button" data-main="universal" aria-pressed="${uni}">Every card</button><button type="button" data-main="list" aria-pressed="${!uni}">My deck list</button></div>
     ${uni ? `<span class="lbl">Copies of each card (capped by the format)</span><div class="seg">${[1, 2, 3].map((n) => `<button type="button" data-copies="${n}" aria-pressed="${(s.main as any).copies === n}">${n}</button>`).join("")}</div>`
     : `<label for="ydk">Deck list (.ydk text, or one passcode per line). Its #extra becomes your Extra Deck.</label><textarea id="ydk">${esc((s.main as any).cards.join("\n"))}</textarea>`}
-    <span class="lbl">Extra Deck</span><div class="seg"><button type="button" data-extra="list" aria-pressed="${s.extra.mode === "list"}">My list</button><button type="button" data-extra="all" aria-pressed="${s.extra.mode === "all"}">Every monster (slow)</button></div>
+    <span class="lbl">Extra Deck</span><div class="seg"><button type="button" data-extra="list" aria-pressed="${s.extra.mode === "list"}">My list + what my board can summon</button><button type="button" data-extra="all" aria-pressed="${s.extra.mode === "all"}">Every monster (slow)</button></div>
     ${s.extra.mode === "all" ? `<div class="warn">Every Extra Deck monster (one copy each) makes each step take about 2–3 s.</div>`
     : `<div id="cbExtra" style="margin-top:8px"></div><ul class="list">${s.extra.cards.map((c, i) => `<li>${img(c, 26, 38)}<span>${esc(nm(c))}</span><button type="button" data-rmextra="${i}" aria-label="Remove ${esc(nm(c))}">✕</button></li>`).join("")}</ul>
-      ${s.extra.cards.length ? "" : `<p class="small muted" style="margin-top:8px">Empty. <button type="button" class="linkish" id="exExtra">Use the example Snake-Eye / Fiendsmith list</button></p>`}`}
+      ${s.extra.cards.length ? "" : `<p class="small muted" style="margin-top:8px">Empty: the Extra Deck menu still offers every monster your board can summon. <button type="button" class="linkish" id="exExtra">Use the example Snake-Eye / Fiendsmith list</button></p>`}`}
     <span class="lbl">Top of your Deck (first = top card)</span><div id="cbTop"></div>
     <ul class="list">${s.top.map((c, i) => `<li>${img(c, 26, 38)}<span>${i + 1}. ${esc(nm(c))}</span><button type="button" data-rmtop="${i}" aria-label="Remove ${esc(nm(c))}">✕</button></li>`).join("")}</ul>
     ${s.top.length ? `<p class="small muted">With cards on top, the Deck is never shuffled.</p>` : ""}
@@ -627,6 +652,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
   if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
+  if (b.dataset.pull) { await pullExtra(+b.dataset.pull); return; }
   if (b.dataset.unadd) { closeMenu(); await removeAdded(+b.dataset.unadd); return; }
   if (b.id === "example") { await changeSetup((s) => { s.hand = [...EXAMPLE_HAND]; if (s.extra.mode === "list" && !s.extra.cards.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c)); }, "Loading the example…"); return; }
   if (b.closest(".filters")) { document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderSide(); return; }
@@ -639,7 +665,7 @@ document.addEventListener("click", async (e) => {
   if (b.id === "combosBtn") return combosPop();
   if (b.id === "seedBtn") { await changeSetup((s) => { s.seed = 1 + Math.floor(Math.random() * 99999); }, "New shuffle: replaying your steps…"); return; }
   if (b.id === "undo") { await undo(); return; }
-  if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
+  if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...work.log.flatMap((l) => l.extra ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
   // popovers
   if (b.dataset.close != null) { closePop(); return; }
   if (b.id === "fmtApply") { banlistName = ($("fmtSel") as HTMLSelectElement).value; await changeSetup(() => {}); return; }
@@ -693,7 +719,6 @@ document.addEventListener("keydown", (e) => {
   load();
   if (banlistName && !banlists.some((b) => b.name === banlistName)) banlistName = banlists[0]?.name ?? "";
   const s = work.setup;
-  if (s.extra.mode === "list" && !s.extra.cards.length && !work.log.length && !s.hand.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c));
   render();
   await rebuild("Building the duel…");
 })();

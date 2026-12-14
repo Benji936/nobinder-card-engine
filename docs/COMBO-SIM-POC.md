@@ -23,7 +23,14 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
   prompt offers it), or on the starting hand when there is no answer yet. Undo, going back and saved combos keep it.
   Allowed when it's your move; greyed out over the format's limit (counting copies in hand, field, GY, banished — the
   Deck keeps its own copies). `scripts/probe-add.ts` checks it in Node.
-- **Steps** along the bottom: click one to look at the board there; acting from it drops the later steps. Undo
+- **Extra Deck**: the duel keeps a small Extra Deck (your list, empty by default) so each step stays under a second.
+  Opening the Extra Deck menu also checks every Extra Deck monster allowed by the format against your current board
+  (`possibleSummons` in a separate duel, ~2 s) and lists the ones it could summon. Picking one puts it into the duel's
+  Extra Deck (`LogEntry.extra`, not a step) and starts its summon. The check is approximate: face-up monsters in your
+  Main Monster Zones (first 5), face-up Spells/Traps, non-monsters in hand and GY, their face-up monsters; it ignores
+  positions, zones and Link arrows, so the real summon can still be refused (the card then stays in your Extra Deck).
+- **Steps** along the bottom: a step is one game action (summon, activation, chain response, trigger used, end of
+  turn); zones, positions, chosen cards and passes fold into it. Cancelling an action before it starts drops it. click one to look at the board there; acting from it drops the later steps. Undo
   (Ctrl+Z) keeps cards you added. "Save as combo" / "My combos" store everything in localStorage (`nbsim.v2`).
 - **Top bar**: Format (banlist), Deck (every card ×1/2/3 or a .ydk list; Extra list or every monster; top of Deck),
   Seed (reroll). Changing them replays your steps; if the engine then asks something else, the steps stop there.
