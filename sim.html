@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combo simulator (POC)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,600..800&family=Manrope:wght@400..800&display=swap">
+<link rel="stylesheet" href="/src/sim/sim.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./sim.html">NoBinder <span>Combo simulator</span></a>
+  <nav class="steps-nav" aria-label="Simulator screens" id="nav">
+    <a href="#setup" data-view="setup">Setup</a><a href="#play" data-view="play">Play</a><a href="#lines" data-view="lines">Lines</a>
+  </nav>
+  <span class="spacer"></span>
+  <p class="line-name" id="lineName"></p>
+  <button type="button" class="btn" id="undo" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h7a4 4 0 010 8H6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Undo</button>
+</header>
+
+<section class="views" id="v-setup" aria-label="Setup"></section>
+<section class="views" id="v-play" aria-label="Play"></section>
+<section class="views" id="v-lines" aria-label="Lines"></section>
+<p class="busy" id="busy" role="status" hidden></p>
+
+<script type="module" src="/src/sim/main.ts"></script>
+</body>
+</html>

@@ -54,11 +54,12 @@ export class Duel {
   debug: string[] = [];
   steps = 0;
 
-  constructor(env: EngineEnv, seed = 1n) {
+  /** `extraFlags`: OR-ed into the duel mode, e.g. 0x10 = DUEL_PSEUDO_SHUFFLE (Decks keep insertion order). */
+  constructor(env: EngineEnv, seed = 1n, extraFlags = 0) {
     this.env = env;
     const { core, db, scripts } = env;
     const handle = core.createDuel({
-      flags: OcgDuelMode.MODE_MR5,
+      flags: (OcgDuelMode.MODE_MR5 | BigInt(extraFlags)) as typeof OcgDuelMode.MODE_MR5,
       seed: [seed, 1n, 1n, 1n],
       team1: { drawCountPerTurn: 1, startingDrawCount: 0, startingLP: 8000 },
       team2: { drawCountPerTurn: 1, startingDrawCount: 0, startingLP: 8000 },

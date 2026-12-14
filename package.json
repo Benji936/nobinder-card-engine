@@ -12,7 +12,9 @@
     "dev:external": "vite demo-external --port 5174 --strictPort",
     "build": "vite build",
     "typecheck": "tsc -p .",
-    "index": "node --experimental-strip-types --no-warnings scripts/build-index.ts"
+    "index": "node --experimental-strip-types --no-warnings scripts/build-index.ts",
+    "banlists": "python scripts/build-banlists.py",
+    "spike:sim": "node --experimental-strip-types --no-warnings scripts/spike-sim.ts"
   },
   "dependencies": {
     "ocgcore-wasm": "0.1.7"

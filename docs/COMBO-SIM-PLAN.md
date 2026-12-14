@@ -107,7 +107,7 @@ Limits, shown in the UI:
 ## 2. Engine prompts that become UI
 
 Every player-0 `MSG_SELECT_*` / `ANNOUNCE_*` (`player.ts` `SELECT_TYPES`) needs a panel. Prompt title from the
-engine's own `HINT_SELECTMSG` (`HINT_ACTION` map in `analyze.ts`) or the card string (`texts.json`, `desc = code*16 + n`).
+engine's own `HINT_SELECTMSG` (`HINT_ACTION` map in `analyze.ts`) or the card string (`texts.json`, `desc = code << 20 | n`).
 
 | Prompt | UI | Notes |
 |---|---|---|
@@ -274,7 +274,11 @@ Readings to confirm:
 
 Follow-up (2026-12-14): a NoBinder deck uses its own 15 as Extra Deck.
 
-Still open:
+Round 2 (2026-12-14): build in this repo; no phone version; "built from your cards" dropped for now (maybe later from the user's binders);
+the Deck follows a pre-selected banlist; both readings confirmed; missing new cards refused until the DB is updated.
+POC: `docs/COMBO-SIM-POC.md`. M0 result: every Extra Deck monster ×3 takes minutes per idle prompt, ×1 about 2–3 s.
+
+Still open (before round 2):
 1. **Derived deck tuning**: depth 2 and the 60-candidate enabler cap are guesses; M2 shows real sizes. Acceptable as
    defaults with a "switch to universal ×3" escape?
 2. **Phones**: if M0 shows ×3/×3 doesn't fit a phone, is "built from your cards at Main ×1" or "NoBinder deck only"
