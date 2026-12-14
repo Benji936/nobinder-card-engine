@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "engine", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 },
+    { "name": "external", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:external"], "port": 5174 }
+  ]
+}

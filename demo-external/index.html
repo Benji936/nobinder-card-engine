@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>External app (stands in for NoBinder)</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  iframe { width: 100%; height: 260px; border: 1px dashed #999; }
+  pre { background: #111; color: #ddd; padding: 8px; max-height: 420px; overflow: auto; font-size: 12px; }
+  input, button { font: inherit; }
+</style>
+</head>
+<body>
+<h1>External application</h1>
+<p>This page runs on a different origin from the engine. It imports nothing from OCGCore or the scripts: it only sends JSON with <code>postMessage</code> to the engine iframe.</p>
+<label>Engine origin <input id="engineOrigin" size="30"></label>
+<button id="load">Load engine iframe</button>
+<p>
+  <label>Card id <input id="card" value="32807846" size="10"></label>
+  <label>Source <input id="source" value="DECK" size="8"></label>
+  <button id="searchable">GET_SEARCHABLE_CARDS</button>
+  <button id="summons">GET_POSSIBLE_SUMMONS (63977008 + 69247929)</button>
+  <button id="bad">Send invalid request</button>
+  <button id="cancel">Cancel last</button>
+</p>
+<iframe id="engine" title="NoBinder card engine" sandbox="allow-scripts allow-same-origin"></iframe>
+<pre id="out"></pre>
+<script type="module">
+  const PROTOCOL = "nobinder-card-engine";
+  const out = document.getElementById("out");
+  const log = (x) => { out.textContent = `${new Date().toISOString().slice(11, 23)} ${typeof x === "string" ? x : JSON.stringify(x).slice(0, 1500)}\n` + out.textContent; };
+  const originInput = document.getElementById("engineOrigin");
+  originInput.value = `${location.protocol}//${location.hostname}:5173`;
+  const frame = document.getElementById("engine");
+  let engineOrigin = null, n = 0, last = null;
+  const pending = new Map();
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== engineOrigin || ev.source !== frame.contentWindow) return; // only our engine
+    const m = ev.data;
+    if (m?.protocol !== PROTOCOL) return;
+    if (m.type === "ready") { log("engine ready → handshake"); request("HANDSHAKE", {}); return; }
+    if (m.type === "progress") { log(`progress ${m.requestId} ${m.stage} ${m.done}/${m.total}`); return; }
+    if (m.type === "response") {
+      const short = m.data?.effects ? { ...m, data: { cardId: m.data.cardId, effects: m.data.effects.map((e) => ({ ...e, matchingCardIds: `${e.matchingCardIds.length} ids` })) } } : m;
+      log(short); pending.get(m.requestId)?.(m); pending.delete(m.requestId);
+    }
+  });
+
+  function request(action, payload) {
+    const requestId = `ext-${++n}`;
+    if (action !== "CANCEL") last = requestId;
+    frame.contentWindow.postMessage({ protocol: PROTOCOL, version: 1, type: "request", requestId, action, payload }, engineOrigin); // never "*"
+    log(`→ ${action} ${requestId}`);
+    return new Promise((res) => pending.set(requestId, res));
+  }
+
+  document.getElementById("load").onclick = () => {
+    engineOrigin = new URL(originInput.value).origin;
+    frame.src = `${engineOrigin}/?parentOrigin=${encodeURIComponent(location.origin)}`;
+  };
+  document.getElementById("searchable").onclick = () => request("GET_SEARCHABLE_CARDS", { cardId: +document.getElementById("card").value, source: document.getElementById("source").value });
+  document.getElementById("summons").onclick = () => request("GET_POSSIBLE_SUMMONS", { materials: [63977008, 69247929], maxResults: 5 });
+  document.getElementById("bad").onclick = () => request("GET_SEARCHABLE_CARDS", { cardId: "not-a-number" });
+  document.getElementById("cancel").onclick = () => last && request("CANCEL", { requestId: last });
+</script>
+</body>
+</html>

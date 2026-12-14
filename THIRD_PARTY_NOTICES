@@ -1,0 +1,57 @@
+nobinder-card-engine — third-party components
+================================================
+
+This file lists every third-party component that is shipped to users (the
+browser downloads it) or that the build reads. Exact versions are pinned; the
+data build writes the same SHAs to public/data/version.json at build time.
+
+1. ygopro-core (EDOPro core, "OCGCore")
+   Upstream:  https://github.com/edo9300/ygopro-core
+   Version:   commit 1e3bcfd95560eea7bddd00ef79a13b247d9a6585
+              (the cpp/ygo submodule pinned by ocgcore-wasm commit 70003ac)
+   License:   GNU Affero General Public License v3.0 (AGPL-3.0)
+   Copyright: (c) the ygopro-core / Project Ignis contributors; see upstream history.
+   Shipped as: compiled into node_modules/ocgcore-wasm/lib/ocgcore.sync.wasm
+   Note:      the npm package does NOT contain this source. Anyone distributing
+              the .wasm must offer the corresponding source: this commit of
+              ygopro-core plus ocgcore-wasm's cpp/wasm.cpp and scripts/build.sh.
+              See docs/BUILD-WASM.md.
+
+2. Lua 5.4 (embedded in ygopro-core)
+   Upstream:  https://www.lua.org
+   License:   MIT
+   Copyright: (c) 1994–2024 Lua.org, PUC-Rio.
+
+3. ocgcore-wasm
+   Upstream:  https://github.com/n1xx1/ocgcore-wasm
+   Version:   npm 0.1.7, git commit 70003ac4ffc55c32f4061d405a926a693ee2cc6a
+   License:   MIT (JavaScript/TypeScript wrapper and wasm.cpp glue)
+   Copyright: (c) 2025 Simone Miraglia
+   Note:      the MIT label covers the wrapper only. The .wasm in this package
+              is a build of AGPL-3.0 ygopro-core (item 1), so the combined
+              binary is distributed under AGPL-3.0 terms.
+
+4. Project Ignis CardScripts
+   Upstream:  https://github.com/ProjectIgnis/CardScripts
+   Version:   commit 35c181d29d86d0cb9b457069ba466c88dab3d20f
+   License:   GNU Affero General Public License v3.0 (AGPL-3.0)
+   Copyright: (C) 2020 Project Ignis contributors; per-file author credit lines.
+   Shipped as: public/data/scripts.json (the .lua files, unmodified, concatenated
+              into one JSON object keyed by file name). Folders read: root,
+              official/, pre-release/, pre-errata/, unofficial/proc_unofficial.lua.
+
+5. Project Ignis BabelCDB (card database)
+   Upstream:  https://github.com/ProjectIgnis/BabelCDB
+   Version:   commit 59c0a67a6b774af3bd43e506d31ab6946c01124e
+   License:   NONE DECLARED in the repository. See docs/LEGAL-QUESTIONS.md.
+   Shipped as: public/data/cards.json (id, alias, setcodes, type, ATK, DEF,
+              level/scales, race, attribute, English name, OT) extracted from
+              cards.cdb and release-*.cdb. Card text is not shipped.
+
+6. Yu-Gi-Oh! card names and game data
+   Yu-Gi-Oh! is (c) Studio Dice/SHUEISHA, TV TOKYO, KONAMI. Card names and game
+   mechanics are the property of Konami. This project is not affiliated with or
+   endorsed by Konami or Project Ignis.
+
+Development-only (not shipped): Vite (MIT), TypeScript (Apache-2.0),
+@types/node (MIT).

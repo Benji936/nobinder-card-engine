@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoBinder Card Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,600..800&family=Manrope:wght@400..800&display=swap">
+<link rel="stylesheet" href="/src/demo/explorer.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">NoBinder <span>Card Engine</span></a>
+  <div class="search" id="searchField">
+    <label class="sr-only" for="q">Search a card</label>
+    <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Search a card by name or passcode"
+      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="qList">
+    <ul id="qList" class="pick" role="listbox" hidden></ul>
+    <p id="qStatus" class="sr-only" role="status"></p>
+  </div>
+  <p class="engine" id="engine"><span class="dot"></span><span id="engineText">Loading engine…</span></p>
+  <a class="tools" href="tools.html">Developer tools</a>
+</header>
+
+<main id="app">
+  <section class="empty" id="empty">
+    <h1>See every card an effect can reach</h1>
+    <p>Pick a card. Its real script runs in OCGCore against the whole catalogue, one effect at a time.</p>
+    <div class="examples" id="examples"></div>
+  </section>
+
+  <section class="card" id="card" hidden>
+    <img id="cardArt" alt="" width="280" height="408">
+    <div class="card-body">
+      <h1 id="cardName"></h1>
+      <p class="card-type" id="cardType"></p>
+      <p class="card-text" id="cardText"></p>
+    </div>
+  </section>
+
+  <section class="effects" id="effects" hidden aria-labelledby="effectsTitle">
+    <div class="effects-head">
+      <h2 id="effectsTitle">Effects</h2>
+      <div class="zones" role="radiogroup" aria-label="Where the candidate cards are" id="zones"></div>
+    </div>
+    <div class="run" id="run" hidden>
+      <div class="bar"><span id="runBar"></span></div>
+      <p id="runText"></p>
+      <button type="button" id="cancel" class="ghost">Stop</button>
+    </div>
+    <p class="notice" id="notice" hidden></p>
+    <ol class="effect-list" id="effectList"></ol>
+  </section>
+
+  <section class="reach" id="reach" hidden aria-live="polite">
+    <div class="reach-head">
+      <h2 id="reachTitle"></h2>
+      <input id="reachFilter" type="search" placeholder="Filter these cards" aria-label="Filter these cards">
+    </div>
+    <p class="reach-sub" id="reachSub"></p>
+    <div class="choice" id="choice" hidden>
+      <label for="pickIn">Your choice for this step</label>
+      <div class="search">
+        <input id="pickIn" type="text" autocomplete="off" spellcheck="false" placeholder="Search the card to choose here"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pickList" aria-describedby="pickHelp">
+        <ul id="pickList" class="pick" role="listbox" hidden></ul>
+      </div>
+      <p class="choice-now" id="pickNow" hidden></p>
+      <p class="choice-help" id="pickHelp"></p>
+    </div>
+    <ul class="grid" id="grid"></ul>
+    <button type="button" class="ghost more" id="more" hidden></button>
+  </section>
+</main>
+<script type="module" src="/src/demo/explorer.ts"></script>
+</body>
+</html>

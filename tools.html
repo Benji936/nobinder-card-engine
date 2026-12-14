@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoBinder Card Engine — tools</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; color: #1d1d1f; background: #fafafa; }
+  header { padding: 10px 16px; background: #222; color: #eee; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header small { color: #aaa; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px; border-bottom: 1px solid #ddd; background: #fff; }
+  nav button { border: 1px solid #ccc; background: #f4f4f4; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+  nav button[aria-selected="true"] { background: #222; color: #fff; border-color: #222; }
+  main { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; padding: 16px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; margin: 0 0 12px; background: #fff; }
+  label { display: block; margin: 6px 0; }
+  input, select { font: inherit; padding: 4px 6px; max-width: 100%; }
+  .chips span { display: inline-block; background: #e8eefc; border-radius: 12px; padding: 2px 8px; margin: 2px; }
+  .chips button { border: 0; background: none; cursor: pointer; }
+  #results table { border-collapse: collapse; width: 100%; background: #fff; }
+  #results td, #results th { border: 1px solid #e3e3e3; padding: 4px 6px; vertical-align: top; text-align: left; }
+  #results td:last-child { min-width: 40%; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #eee; }
+  .COST { background: #fde2e2; } .EFFECT { background: #dff5e1; } .TARGET { background: #fff2cc; } .PROCEDURE, .MATERIAL { background: #e2e8fd; }
+  .INCOMPLETE, .CONDITIONAL, .UNSUPPORTED { background: #ffe1b3; } .SCENARIO_VALIDATED { background: #c8f0cd; }
+  pre { background: #111; color: #ddd; padding: 8px; overflow: auto; max-height: 360px; font-size: 12px; }
+  details { margin: 8px 0; }
+  #suggest div { cursor: pointer; padding: 2px 4px; } #suggest div:hover { background: #eef; }
+  .muted { color: #777; }
+</style>
+</head>
+<body>
+<header><strong>NoBinder Card Engine</strong> <small>POC · OCGCore (WebAssembly) + Project Ignis CardScripts, in a Web Worker</small> <small id="status">loading engine…</small></header>
+<nav role="tablist" id="tabs"></nav>
+<main>
+  <section>
+    <fieldset id="cardPick">
+      <legend>Cards</legend>
+      <label>Search by name or passcode <input id="search" autocomplete="off" placeholder="Reinforcement of the Army"></label>
+      <div id="suggest"></div>
+      <div class="chips" id="selected"></div>
+    </fieldset>
+    <fieldset id="opts">
+      <legend>Options</legend>
+      <label id="srcLabel">Source zone
+        <select id="source"><option>DECK</option><option>HAND</option><option>GRAVE</option><option>REMOVED</option><option>EXTRA</option><option>ALL</option></select></label>
+      <label id="actLabel">Action filter (Card Movement)
+        <select id="action"><option value="">any</option><option>SEND_TO_GRAVE</option><option>BANISH</option><option>RETURN_TO_DECK</option><option>RETURN_TO_HAND</option><option>ADD_TO_HAND</option><option>DISCARD</option><option>TRIBUTE</option><option>ATTACH_AS_MATERIAL</option></select></label>
+      <label>Custom pool size (blank = full catalogue) <input id="poolSize" type="number" min="1" placeholder="all"></label>
+      <label>Timeout (ms) <input id="timeout" type="number" value="120000"></label>
+      <button id="run">Run</button> <button id="cancel" disabled>Cancel</button>
+      <p class="muted" id="hint"></p>
+    </fieldset>
+  </section>
+  <section>
+    <div id="meta" class="muted"></div>
+    <div id="results"></div>
+    <details><summary>Raw JSON</summary><pre id="json"></pre></details>
+    <details open><summary>Logs</summary><pre id="log"></pre></details>
+  </section>
+</main>
+<script type="module" src="/src/demo/main.ts"></script>
+</body>
+</html>

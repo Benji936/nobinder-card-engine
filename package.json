@@ -1,0 +1,25 @@
+{
+  "name": "nobinder-card-engine",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "data": "python scripts/build-data.py",
+    "dev": "vite",
+    "test": "node --experimental-strip-types --no-warnings --test tests/engine.test.ts",
+    "bench": "node --experimental-strip-types --no-warnings benchmarks/pool.ts",
+    "dev:external": "vite demo-external --port 5174 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc -p .",
+    "index": "node --experimental-strip-types --no-warnings scripts/build-index.ts"
+  },
+  "dependencies": {
+    "ocgcore-wasm": "0.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  }
+}

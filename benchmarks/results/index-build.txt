@@ -1,0 +1,14 @@
+
+> nobinder-card-engine@0.0.1 index
+> node --experimental-strip-types --no-warnings scripts/build-index.ts
+
+  Reinforcement of the Army DECK: 2.8 s
+  One for One DECK: 2.6 s
+  Foolish Burial DECK: 2.7 s
+  Monster Reborn GRAVE: 10.8 s
+  Pot of Avarice GRAVE: 10.7 s
+  Burial from a Different Dimension REMOVED: 5.1 s
+  Emergency Teleport DECK: 2.6 s
+  Sage with Eyes of Blue DECK: 2.6 s
+  Reasoning DECK: 17.2 s
+9 cards analysed, 9296 target cards, 33572 relations, 57.2 s

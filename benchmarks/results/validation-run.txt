@@ -1,0 +1,26 @@
+Pot of Avarice 17059 ms complete false [
+  'some activatable effects were not reachable in the generated scenarios'
+] errors []
+ unexplored eff0 CONDITIONAL: the engine never offered this effect in the scenarios tried
+rc=0
+Emergency Teleport 3303 ms complete true [] errors []
+ b0 eff0 ACTIVATE@HAND opt[] EFFECT SPECIAL_SUMMON DECK->MZONE 1-1 matches=80 SCENARIO_VALIDATED operation info locations: DECK|HAND|MZONE
+rc=0
+Sage with Eyes of Blue 3352 ms complete false [
+  'some activatable effects were not reachable in the generated scenarios'
+] errors []
+ b0 effnull NORMAL_SUMMON@HAND opt[] EFFECT ADD_TO_HAND DECK->HAND 1-1 matches=39 SCENARIO_VALIDATED operation info locations: DECK
+ unexplored eff0 CONDITIONAL: the engine never offered this effect in the scenarios tried
+ unexplored eff1 CONDITIONAL: the engine never offered this effect in the scenarios tried
+rc=0
+Reasoning 3318 ms complete true [] errors []
+ b0 eff0 ACTIVATE@HAND opt[] EFFECT DECKDES ->null 0-0 matches=0 SCENARIO_VALIDATED operation info locations: DECK; the effect resolved without asking for a card selection
+rc=0
+Super Polymerization 2902 ms complete false [
+  'some activatable effects were not reachable in the generated scenarios'
+] errors []
+ unexplored eff0 CONDITIONAL: the engine never offered this effect in the scenarios tried
+rc=0
+Dark Magician 6272 ms complete true [] errors []
+rc=0
+rc=0
