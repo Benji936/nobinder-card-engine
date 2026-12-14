@@ -2,7 +2,7 @@
 // Combo simulator worker: owns one live SimSession (and a warm spare for undo). Same-origin only, used by sim.html.
 import wasmUrl from "ocgcore-wasm/lib/ocgcore.sync.wasm?url";
 import { CardDB, loadEngine, type EngineEnv } from "../engine/core.ts";
-import { SimSession, type Answer, type SimSetup } from "../engine/session.ts";
+import { SimSession, type Answer, type LogEntry, type SimSetup } from "../engine/session.ts";
 
 const DATA = `${import.meta.env.BASE_URL}data/`;
 let env: EngineEnv | null = null;
@@ -39,7 +39,7 @@ function state(s: SimSession, ms: number) {
 }
 
 self.onmessage = async (ev: MessageEvent) => {
-  const { id, op, setup, answer, log } = ev.data as { id: number; op: "start" | "answer" | "replay"; setup?: SimSetup; answer?: Answer; log?: { answer: Answer; sig: string }[] };
+  const { id, op, setup, answer, log } = ev.data as { id: number; op: "start" | "answer" | "replay"; setup?: SimSetup; answer?: Answer; log?: LogEntry[] };
   const t0 = performance.now();
   try {
     env ??= await ready;

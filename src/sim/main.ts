@@ -1,88 +1,83 @@
-// Combo simulator POC: setup → play (every prompt answered by the user) → lines. The engine runs in sim.worker.ts.
-// The response log is the source of truth (localStorage); the worker's duel is a cache rebuilt by replay.
-import type { Answer, Prompt, SimSetup, Placed } from "../engine/session.ts";
+// Combo simulator, one screen: your field and hand, a card search that adds to your hand, the steps along the bottom.
+// Card actions open from a right-click (or click) menu. The engine runs in sim.worker.ts.
+// The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
+import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
-type LogEntry = { answer: Answer; sig: string };
-interface Line { id: string; name: string; parent: string | null; forkAt: number | null; setup: SimSetup; log: LogEntry[]; summary?: Summary; updated: number }
-interface Summary { steps: number; ended: boolean; monsters: number[]; spells: number[]; hand: number[]; grave: number[]; banished: number[] }
+interface Combo { id: string; name: string; setup: SimSetup; log: LogEntry[]; updated: number }
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const thumb = (id: number) => `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
 
-// ---------- data ----------
+// ---------- card data ----------
 let rows = new Map<number, Row>();
 let texts: Record<string, string[]> = {};
 let banlists: { name: string; cards: Record<string, number> }[] = [];
-const TYPE = { MONSTER: 0x1, SPELL: 0x2, TRAP: 0x4, FUSION: 0x40, SYNCHRO: 0x2000, TOKEN: 0x4000, XYZ: 0x800000, LINK: 0x4000000, FIELD: 0x80000 };
-const EXTRA_T = TYPE.FUSION | TYPE.SYNCHRO | TYPE.XYZ | TYPE.LINK;
+const T = { MONSTER: 0x1, SPELL: 0x2, TRAP: 0x4, FUSION: 0x40, SYNCHRO: 0x2000, TOKEN: 0x4000, XYZ: 0x800000, LINK: 0x4000000, FIELD: 0x80000 };
+const EXTRA_T = T.FUSION | T.SYNCHRO | T.XYZ | T.LINK;
 const nm = (c: number) => rows.get(c)?.[9] ?? `#${c}`;
 const typ = (c: number) => rows.get(c)?.[3] ?? 0;
-const isExtra = (c: number) => (typ(c) & EXTRA_T) !== 0;
-const img = (c: number | null, cls = "cardimg") => c ? `<img class="${cls}" src="${thumb(c)}" alt="${esc(nm(c))}" loading="lazy" width="59" height="86">` : `<span class="${cls} facedown" role="img" aria-label="Face-down card"></span>`;
-/** Effect description id (EDOPro: code << 20 | n) → the card's own string, from texts.json. Small ids are system strings. */
-function desc(d: number | null | undefined): string {
-  if (!d) return "";
-  if (d < 2 ** 20) return SYS[d] ?? "";
-  const code = Math.floor(d / 2 ** 20), n = d % 2 ** 20;
-  const t = texts[code];
-  if (t?.[n + 1]) return t[n + 1];
-  if (rows.has(code)) return `${nm(code)}: effect ${n + 1}`;
-  return SYS[d] ?? `Option ${d}`;
-}
-// A few system strings (strings.conf) the engine uses as descriptions or select hints.
+const kindOf = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? "Extra Deck monster" : "Monster") : typ(c) & T.SPELL ? "Spell" : "Trap");
+const img = (c: number, w = 59, h = 86) => `<img src="${thumb(c)}" alt="" loading="lazy" width="${w}" height="${h}">`;
+
 const SYS: Record<number, string> = {
   500: "Choose the monster(s) to Tribute", 501: "Choose the card(s) to discard", 502: "Choose the card(s) to destroy", 503: "Choose the card(s) to banish",
   504: "Choose the card(s) to send to the GY", 505: "Choose the card(s) to return to the hand", 506: "Choose the card(s) to add to your hand", 507: "Choose the card(s) to return to the Deck",
   508: "Choose the monster to Normal Summon", 509: "Choose the monster(s) to Special Summon", 510: "Choose the card(s) to Set", 511: "Choose the Fusion Material(s)",
   512: "Choose the Synchro Material(s)", 513: "Choose the Xyz Material(s)", 515: "Choose a face-up card", 516: "Choose a face-down card", 518: "Choose the card to equip",
-  519: "Choose the material(s) to detach", 520: "Choose the card(s) to change position", 521: "Choose the card(s) to change to face-up", 522: "Choose the card(s) to change to face-down",
-  526: "Choose the card(s) to confirm", 527: "Choose the card(s) to place on the field", 528: "Choose a zone", 529: "Choose your card(s)", 530: "Choose your opponent's card(s)",
-  531: "Choose the monster(s) to Tribute", 533: "Choose the Link Material(s)", 549: "Choose the target", 550: "Choose the effect to activate", 551: "Choose the target(s)",
-  553: "Choose the card(s) for the cost", 555: "Choose the effect", 560: "Choose a card", 569: "Choose the location", 570: "Choose the card(s) to negate", 571: "Choose a monster",
-  574: "Choose the monster(s) to destroy", 575: "Choose the card(s) to return to the Extra Deck", 578: "Choose the card(s) to attach as material", 579: "Choose the card(s) to return to the GY",
-  200: "Activate its effect here?", 203: "Start a chain?", 210: "Keep choosing?", 218: "Pay LP instead?", 221: "Activate its trigger effect?", 222: "Activate its effect?",
-  30: "Do you want to use this effect?", 31: "Do you want to activate it?", 93: "Do you want to continue?", 94: "Activate it now?", 1150: "Activate", 1151: "Normal Summon",
-  1152: "Special Summon", 1153: "Set", 1154: "Change position", 1160: "Activate as Pendulum Scale",
+  519: "Choose the material(s) to detach", 520: "Choose the card(s) to change position", 526: "Choose the card(s) to confirm", 527: "Choose the card(s) to place on the field",
+  528: "Choose a zone", 529: "Choose your card(s)", 530: "Choose your opponent's card(s)", 531: "Choose the monster(s) to Tribute", 533: "Choose the Link Material(s)",
+  549: "Choose the target", 550: "Choose the effect to activate", 551: "Choose the target(s)", 553: "Choose the card(s) for the cost", 555: "Choose the effect", 560: "Choose a card",
+  569: "Choose the location", 570: "Choose the card(s) to negate", 571: "Choose a monster", 574: "Choose the monster(s) to destroy", 575: "Choose the card(s) to return to the Extra Deck",
+  578: "Choose the card(s) to attach as material", 579: "Choose the card(s) to return to the GY",
+  30: "Use this effect?", 31: "Activate it?", 93: "Continue?", 94: "Activate it now?", 200: "Activate its effect here?", 203: "Start a chain?", 210: "Keep choosing?",
+  218: "Pay LP instead?", 221: "Activate its trigger effect?", 222: "Activate its effect?",
+  1150: "Activate", 1151: "Normal Summon", 1152: "Special Summon", 1153: "Set", 1154: "Change position", 1160: "Activate as Pendulum Scale",
 };
-const hintTitle = (h: number | null) => (h == null ? "" : h >= 2 ** 20 ? desc(h) : SYS[h] ?? (rows.has(h) ? `Choose for ${nm(h)}` : ""));
-const LOC: Record<number, string> = { 1: "Deck", 2: "hand", 4: "Monster Zone", 8: "Spell & Trap Zone", 16: "GY", 32: "banished", 64: "Extra Deck", 128: "material", 256: "Field Zone", 512: "Pendulum Zone" };
+/** Effect description id (EDOPro: code << 20 | n) → the card's own string. Small ids are system strings. */
+function desc(d: number | null | undefined): string {
+  if (!d) return "";
+  if (d < 2 ** 20) return SYS[d] ?? "";
+  const code = Math.floor(d / 2 ** 20), n = d % 2 ** 20;
+  return texts[code]?.[n + 1] ?? (rows.has(code) ? `${nm(code)}: effect ${n + 1}` : "");
+}
+const hintTitle = (h: number | null) => (h == null ? "" : h >= 2 ** 20 ? desc(h) : SYS[h] ?? "");
+const LOC: Record<number, string> = { 1: "Deck", 2: "hand", 4: "Monster Zone", 8: "Spell & Trap Zone", 16: "GY", 32: "banished", 64: "Extra Deck", 128: "material" };
 const zoneName = (c: { controller: number; location: number; sequence: number }) => {
-  const own = c.controller === 1 ? "their " : "";
-  if (c.location === 4) return own + (c.sequence >= 5 ? "Extra Monster Zone" : `Monster Zone ${c.sequence + 1}`);
-  if (c.location === 8) return own + (c.sequence === 5 ? "Field Zone" : `Spell & Trap Zone ${c.sequence + 1}`);
-  return own + (LOC[c.location] ?? `zone ${c.location}`);
+  const their = c.controller === 1 ? "their " : "";
+  if (c.location === 4) return their + (c.sequence >= 5 ? "Extra Monster Zone" : `Monster Zone ${c.sequence + 1}`);
+  if (c.location === 8) return their + (c.sequence === 5 ? "Field Zone" : `Spell & Trap Zone ${c.sequence + 1}`);
+  return their + (LOC[c.location] ?? `zone ${c.location}`);
 };
 const PHASE: Record<number, string> = { 1: "Draw Phase", 2: "Standby Phase", 4: "Main Phase 1", 8: "Battle Phase", 0x100: "Main Phase 2", 0x200: "End Phase" };
 
 // ---------- state ----------
-const STORE = "nbsim.v1";
-const EXAMPLE: SimSetup = {
-  seed: 1, hand: [9674034, 80845034, 60764609, 24224830, 89023486], field: [], grave: [], banished: [],
-  opponent: { field: [], activate: [] }, main: { mode: "universal", copies: 3 },
-  extra: { mode: "list", cards: [58071334, 2463794, 49867899, 46640168, 82135803, 2772337, 65741786, 29301450, 86066372] },
-  banlist: null, top: [],
-};
+const STORE = "nbsim.v2";
+const newSetup = (): SimSetup => ({
+  seed: 1 + Math.floor(Math.random() * 99999), hand: [], field: [], grave: [], banished: [], opponent: { field: [], activate: [] },
+  main: { mode: "universal", copies: 3 }, extra: { mode: "list", cards: [] }, banlist: null, top: [],
+});
+const EXAMPLE_HAND = [9674034, 80845034, 60764609, 24224830, 89023486];
+const EXAMPLE_EXTRA = [58071334, 2463794, 49867899, 46640168, 82135803, 2772337, 65741786, 29301450, 86066372];
 let banlistName = "2026.10 TCG";
-let setup: SimSetup = structuredClone(EXAMPLE);
-let lines: Line[] = [];
-let cur: Line | null = null;
-let st: any = null; // last worker state
-let selected: string | null = null; // selected card key on the mat (idle prompt)
-let picks: number[] = []; // SELECT_CARD/SUM/TRIBUTE choices
-let placeSel: any[] = [];
+let work: Combo = { id: "work", name: "", setup: newSetup(), log: [], updated: Date.now() };
+let combos: Combo[] = [];
+let st: any = null; // worker state for the step being shown
+let fullSteps: any[] = []; // steps of the whole log (kept while looking at an earlier step)
+let viewAt: number | null = null; // looking at step N (log.slice(0, N)); null = latest
+let picks: number[] = [];
 let lastError = "";
-let curTargets = new Map<string, any>();
-let pendingNote = "";
+let targets = new Map<string, any>();
 
-function save() { localStorage.setItem(STORE, JSON.stringify({ setup, banlistName, lines, cur: cur?.id ?? null })); }
+function save() { localStorage.setItem(STORE, JSON.stringify({ work, combos, banlistName })); }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE) ?? "null");
-    if (s) { setup = s.setup ?? setup; banlistName = s.banlistName ?? banlistName; lines = s.lines ?? []; cur = lines.find((l) => l.id === s.cur) ?? null; }
+    if (s) { work = s.work ?? work; combos = s.combos ?? []; banlistName = s.banlistName ?? banlistName; }
   } catch { /* fresh start */ }
 }
+const limitOf = (c: number) => { const bl = banlists.find((b) => b.name === banlistName); if (!bl) return 3; const a = rows.get(c)?.[1] || c; return bl.cards[String(c)] ?? bl.cards[String(a)] ?? 3; };
 
 // ---------- worker ----------
 let worker: Worker;
@@ -102,578 +97,569 @@ function call(msg: any, ms = 180_000): Promise<any> {
     worker.postMessage({ ...msg, id });
   });
 }
-function busy(text: string | null) { const b = $("busy"); b.hidden = !text; b.textContent = text ?? ""; }
-
-function effectiveSetup(s: SimSetup): SimSetup {
-  const bl = banlists.find((b) => b.name === banlistName);
-  return { ...s, banlist: bl ? bl.cards : null };
+function busy(text: string | null) {
+  document.body.classList.toggle("busy", !!text);
+  const s = $("status"); s.classList.toggle("work", !!text);
+  s.textContent = text ?? (st ? `last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s · Deck ${st.deckSize.main.toLocaleString()}` : "");
 }
+const effective = (s: SimSetup): SimSetup => ({ ...s, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
+const shownLog = () => (viewAt == null ? work.log : work.log.slice(0, viewAt));
 
-/** Rebuild the line's duel from its log. */
-async function replayLine(line: Line) {
-  busy(`Rebuilding the duel (${line.log.length} steps)…`);
-  const r = await call({ op: "replay", setup: effectiveSetup(line.setup), log: line.log });
-  busy(null);
-  if (r.error) { lastError = r.error === "TIMEOUT" ? "The engine did not answer in time and was restarted." : r.error; st = null; render(); return; }
+/** Rebuild the duel from the setup and the log (or the part of it being looked at). */
+async function rebuild(note = "Rebuilding the duel…") {
+  busy(note);
+  const r = await call({ op: "replay", setup: effective(work.setup), log: shownLog() });
+  if (r.error) { lastError = r.error === "TIMEOUT" ? "The engine did not answer in time and was restarted." : `Engine error: ${r.error}`; busy(null); render(); return; }
   st = r.state; lastError = "";
-  if (st.diverged) pendingNote = `This line diverged at step ${st.diverged.at + 1}: the engine now asks something else there. Play continues from that point.`;
-  line.log = st.log; summarize(line); save(); render();
+  if (st.diverged) {
+    lastError = `Your steps stop at step ${st.diverged.at + 1}: with this change the engine asks something else there.`;
+    work.log = st.log; viewAt = null;
+  }
+  if (viewAt == null) { work.log = st.log; fullSteps = st.steps; }
+  work.updated = Date.now(); save(); busy(null); render();
 }
 
 async function answer(a: Answer) {
-  if (!cur) return;
+  if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; } // acting from an earlier step drops the later ones
   busy("The engine is working…");
   const r = await call({ op: "answer", answer: a });
-  busy(null);
-  selected = null; picks = []; placeSel = [];
+  picks = [];
   if (r.error) {
-    lastError = r.error === "TIMEOUT" ? "That step did not finish in time (the engine may loop on this card). It was rolled back." : `Engine error: ${r.error}`;
-    await replayLine(cur); lastError ||= ""; return;
+    lastError = r.error === "TIMEOUT" ? "That step did not finish in time and was rolled back." : `Engine error: ${r.error}`;
+    busy(null); await rebuild(); return;
   }
-  st = r.state;
+  st = r.state; fullSteps = st.steps;
   lastError = r.ok ? "" : "The engine refused that answer. Choose again.";
-  cur.log = st.log; cur.updated = Date.now(); summarize(cur); save(); render();
+  work.log = st.log; work.updated = Date.now(); save(); busy(null); render();
 }
 
-function summarize(line: Line) {
-  if (!st) return;
-  const p0 = st.board.players[0];
-  line.summary = {
-    steps: st.log.length, ended: st.ended,
-    monsters: p0.monsters.filter(Boolean).map((c: any) => c.code), spells: p0.spells.filter(Boolean).map((c: any) => c.code),
-    hand: p0.hand.map((c: any) => c.code), grave: p0.grave.map((c: any) => c.code), banished: p0.banished.map((c: any) => c.code),
-  };
+/** Put a card in your hand without making a step: it rides on the last answer (or the starting hand) and is replayed. */
+async function addToHand(c: number) {
+  if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; }
+  const last = work.log.at(-1);
+  if (last) last.adds = [...(last.adds ?? []), c]; else work.setup.hand.push(c);
+  await rebuild(`Adding ${nm(c)}…`);
+  toast(`${nm(c)} added to your hand`);
+}
+/** Take back a card added from the search (the latest copy). */
+async function removeAdded(c: number) {
+  for (let i = work.log.length - 1; i >= 0; i--) {
+    const k = work.log[i].adds?.lastIndexOf(c) ?? -1;
+    if (k >= 0) { work.log[i].adds!.splice(k, 1); work.log = work.log.slice(0, viewAt ?? work.log.length); viewAt = null; await rebuild(); return; }
+  }
+  const k = work.setup.hand.lastIndexOf(c);
+  if (k >= 0) { work.setup.hand.splice(k, 1); await rebuild(); }
+}
+const addedCodes = () => [...work.setup.hand, ...work.log.flatMap((l) => l.adds ?? [])];
+
+async function undo() {
+  const base = viewAt ?? work.log.length;
+  if (!base) return;
+  const log = work.log.slice(0, base - 1);
+  const dropped = work.log[base - 1].adds ?? [];
+  // cards you added stay in your hand: they move to the answer before
+  if (dropped.length) { const prev = log.at(-1); if (prev) prev.adds = [...(prev.adds ?? []), ...dropped]; else work.setup.hand.push(...dropped); }
+  work.log = log; viewAt = null;
+  await rebuild("Undoing…");
 }
 
-async function startLine(from: Line | null, forkAt: number | null) {
-  const id = Math.random().toString(36).slice(2, 9);
-  const line: Line = from
-    ? { id, name: `Line ${lines.length + 1}`, parent: from.id, forkAt, setup: from.setup, log: from.log.slice(0, forkAt ?? from.log.length), updated: Date.now() }
-    : { id, name: "Main line", parent: null, forkAt: null, setup: structuredClone(setup), log: [], updated: Date.now() };
-  lines.push(line); cur = line; save();
-  go("play");
-  await replayLine(line);
-}
+/** Setup changes (format, deck, seed, opponent cards) keep your steps and replay them. */
+async function changeSetup(fn: (s: SimSetup) => void, note = "Replaying your steps…") { fn(work.setup); closePop(); await rebuild(note); }
 
-// ---------- combobox ----------
-type Filter = (r: Row) => boolean;
-const notToken: Filter = (r) => !(r[3] & TYPE.TOKEN) && !r[1];
-function combobox(host: HTMLElement, placeholder: string, filter: Filter, onPick: (c: number) => void) {
-  const id = `cb${Math.random().toString(36).slice(2, 7)}`;
-  host.innerHTML = `<div class="search"><label class="sr-only" for="${id}">${esc(placeholder)}</label>
-    <input id="${id}" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(placeholder)}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}l">
-    <ul id="${id}l" class="pick" role="listbox" hidden></ul></div>`;
-  const input = host.querySelector("input")!, list = host.querySelector("ul")!;
-  let hits: Row[] = [], active = -1;
-  const draw = () => {
-    const open = document.activeElement === input && input.value.trim().length >= 2;
-    list.hidden = !open; input.setAttribute("aria-expanded", String(open));
-    if (!open) return;
-    list.innerHTML = hits.length ? hits.map((r, i) => `<li id="${id}-${i}" role="option" aria-selected="${i === active}" class="${i === active ? "is-active" : ""}" data-id="${r[0]}">
-      <img src="${thumb(r[0])}" alt="" loading="lazy" width="29" height="42"><span>${esc(r[9])}</span><span class="meta">${r[3] & TYPE.MONSTER ? (r[3] & EXTRA_T ? "Extra" : "Monster") : r[3] & TYPE.SPELL ? "Spell" : "Trap"}</span></li>`).join("")
-      : `<li class="none" role="presentation">No card matches</li>`;
-  };
-  const pick = (c: number) => { input.value = ""; hits = []; draw(); onPick(c); };
-  input.addEventListener("input", () => {
-    const s = input.value.trim().toLowerCase();
-    const out: Row[] = [];
-    if (s.length >= 2) for (const r of rows.values()) { if ((r[9].toLowerCase().includes(s) || String(r[0]) === s) && filter(r)) { out.push(r); if (out.length > 40) break; } }
-    out.sort((a, b) => Number(!a[9].toLowerCase().startsWith(s)) - Number(!b[9].toLowerCase().startsWith(s)) || a[9].length - b[9].length);
-    hits = out.slice(0, 10); active = -1; draw();
-  });
-  input.addEventListener("focus", draw);
-  input.addEventListener("blur", () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); });
-  list.addEventListener("mousedown", (e) => e.preventDefault());
-  list.addEventListener("click", (e) => { const li = (e.target as HTMLElement).closest("li[data-id]") as HTMLElement | null; if (li) pick(+li.dataset.id!); });
-  input.addEventListener("keydown", (e) => {
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hits.length) { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; draw(); }
-    else if (e.key === "Enter") { e.preventDefault(); const r = hits[active >= 0 ? active : 0]; if (r) pick(r[0]); }
-    else if (e.key === "Escape") { input.value = ""; hits = []; draw(); }
-  });
-}
-
-// ---------- views ----------
-let view: "setup" | "play" | "lines" = "setup";
-function go(v: typeof view) { view = v; location.hash = v; render(); }
-window.addEventListener("hashchange", () => { const v = location.hash.slice(1) as typeof view; if (v !== view && ["setup", "play", "lines"].includes(v)) { view = v; render(); } });
-
-function render() {
-  for (const v of ["setup", "play", "lines"]) $(`v-${v}`).classList.toggle("on", v === view);
-  document.querySelectorAll("#nav a").forEach((a) => (a as HTMLElement).dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  $("undo").hidden = !(view === "play" && cur && cur.log.length);
-  $("lineName").innerHTML = cur && view !== "setup" ? `<b>${esc(cur.name)}</b> <span class="muted">step ${cur.log.length}${st?.timing ? ` · last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s` : ""}</span>` : "";
-  if (view === "setup") renderSetup();
-  else if (view === "play") renderPlay();
-  else renderLines();
-}
-
-// ---------- setup ----------
-const MAT: ([string, "MZONE" | "SZONE", number] | null | string)[][] = [
-  [null, null, ["EMZ L", "MZONE", 5], null, ["EMZ R", "MZONE", 6], null, null],
-  [["Field", "SZONE", 5], ["M1", "MZONE", 0], ["M2", "MZONE", 1], ["M3", "MZONE", 2], ["M4", "MZONE", 3], ["M5", "MZONE", 4], "GY"],
-  ["Extra", ["S1", "SZONE", 0], ["S2", "SZONE", 1], ["S3", "SZONE", 2], ["S4", "SZONE", 3], ["S5", "SZONE", 4], "Deck"],
-];
-let placing: { location: "MZONE" | "SZONE"; sequence: number } | null = null;
-let placePos: Placed["position"] = "ATK";
-const limitOf = (c: number) => { const bl = banlists.find((b) => b.name === banlistName); if (!bl) return 3; const a = rows.get(c)?.[1] || c; return bl.cards[String(c)] ?? bl.cards[String(a)] ?? 3; };
-
-function renderSetup() {
-  const s = setup;
-  const used = new Map<number, number>();
-  for (const c of [...s.hand, ...s.field.map((p) => p.code), ...s.grave, ...s.banished]) used.set(c, (used.get(c) ?? 0) + 1);
-  const over = (c: number) => (used.get(c) ?? 0) > limitOf(c);
-  const listCards = (arr: number[], kind: string) => arr.map((c, i) => `<li>${img(c)}<span class="cap">${esc(nm(c))}</span>${over(c) ? `<span class="pill warn warn-b" title="More copies than ${esc(banlistName)} allows">Over the limit</span>` : ""}<button type="button" class="rm" data-rm="${kind}" data-i="${i}" aria-label="Remove ${esc(nm(c))}">✕</button></li>`).join("");
-  const occupied = (loc: string, sq: number) => s.field.find((p) => p.location === loc && p.sequence === sq);
-  const mainList = s.main.mode === "list";
-  $("v-setup").innerHTML = `<div class="setup">
-  <div class="side">
-    <h2>Your turn <span class="who2">You go first · Master Rule 5</span></h2>
-    <section class="block"><div class="block-head"><h3>Hand</h3><p>${s.hand.length} of 10</p></div>
-      <div id="cbHand"></div>
-      <ul class="cards-list">${listCards(s.hand, "hand")}</ul>
-      ${mainList ? `<div class="line"><span class="small muted">Starting from your deck list:</span><button type="button" class="btn" id="draw5">Draw 5 from the deck (seed ${s.seed})</button></div>` : ""}
-    </section>
-    <section class="block"><div class="block-head"><h3>Starting board</h3><p>Optional. Click a zone to place a card.</p></div>
-      <div class="smat">${MAT.flat().map((z) => {
-        if (!z) return `<span class="slot gap" aria-hidden="true"></span>`;
-        if (typeof z === "string") return `<span class="slot static">${z}</span>`;
-        const [label, loc, sq] = z; const p = occupied(loc, sq);
-        return `<button type="button" class="slot ${p ? "filled" : ""}" data-place="${loc}.${sq}" aria-pressed="${placing?.location === loc && placing.sequence === sq}" aria-label="${label}${p ? ": " + esc(nm(p.code)) : ", empty"}">${p ? img(p.code) + `<span class="tag">${label} ${p.position === "SET" ? "Set" : p.position}</span>` : label}</button>`;
-      }).join("")}</div>
-      <div class="placer" ${placing ? "" : "hidden"}><b>Place a card in ${placing ? (placing.location === "MZONE" ? (placing.sequence >= 5 ? "the Extra Monster Zone" : `Monster Zone ${placing.sequence + 1}`) : placing.sequence === 5 ? "the Field Zone" : `Spell & Trap Zone ${placing.sequence + 1}`) : ""}</b>
-        <div id="cbPlace"></div>
-        <div class="line"><div class="seg" role="radiogroup" aria-label="Position" id="posSeg">${(["ATK", "DEF", "SET"] as const).map((p) => `<button type="button" role="radio" aria-checked="${placePos === p}" data-pos="${p}">${p === "ATK" ? "Face-up ATK" : p === "DEF" ? "Face-up DEF" : "Set"}</button>`).join("")}</div>
-        <span>${placing && occupied(placing.location, placing.sequence) ? `<button type="button" class="btn" id="clearSlot">Empty this zone</button>` : ""} <button type="button" class="btn" id="placeDone">Done</button></span></div>
-      </div>
-      <div class="line"><b>GY</b></div><div id="cbGy"></div><ul class="cards-list">${listCards(s.grave, "grave")}</ul>
-      <div class="line"><b>Banished</b></div><div id="cbBan"></div><ul class="cards-list">${listCards(s.banished, "banished")}</ul>
-    </section>
-    <section class="block"><div class="block-head"><h3>Deck</h3><p>Built once, before the turn starts</p></div>
-      <div class="line"><span>Banlist</span><select id="banSel"><option value="">No banlist</option>${banlists.map((b) => `<option ${b.name === banlistName ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
-      <div class="line"><span>Main Deck</span><div class="seg" role="radiogroup" aria-label="Main Deck">
-        <button type="button" role="radio" data-main="universal" aria-checked="${!mainList}">Every Main Deck card</button><button type="button" role="radio" data-main="list" aria-checked="${mainList}">My deck list</button></div></div>
-      ${!mainList ? `<div class="line"><span class="small muted">Copies of each card (capped by the banlist)</span><div class="seg" role="radiogroup" aria-label="Copies">${[1, 2, 3].map((n) => `<button type="button" role="radio" data-copies="${n}" aria-checked="${(s.main as any).copies === n}">${n}</button>`).join("")}</div></div>
-        <p class="small muted">Searches can find anything. Draws and excavations take the top of a seeded shuffle of ~36,000 cards.</p>`
-      : `<p class="small muted">Paste a deck (.ydk text: #main / #extra / !side, or one passcode per line). Its #extra replaces the Extra Deck list below.</p>
-        <textarea id="ydk" placeholder="#main&#10;14558127&#10;…&#10;#extra&#10;…">${esc(((s.main as any).cards ?? []).join("\n"))}</textarea>
-        <div class="line"><span class="small muted">${(s.main as any).cards.length} Main Deck cards</span><button type="button" class="btn" id="ydkApply">Use this list</button></div>`}
-      <div class="line"><span>Extra Deck</span><div class="seg" role="radiogroup" aria-label="Extra Deck">
-        <button type="button" role="radio" data-extra="list" aria-checked="${s.extra.mode === "list"}">My Extra Deck</button><button type="button" role="radio" data-extra="all" aria-checked="${s.extra.mode === "all"}">Every Extra Deck monster</button></div></div>
-      ${s.extra.mode === "all" ? `<p class="notice warn">Every Extra Deck monster (one copy each, ~2,200 cards) makes each step take about 2 seconds or more: the engine checks every summon on every step. Three copies each took minutes per step in the test, so it is not offered.</p>`
-      : `<div id="cbExtra"></div><ul class="cards-list">${listCards((s.extra as any).cards, "extra")}</ul><p class="small muted">${(s.extra as any).cards.length} cards. Only these can be summoned from the Extra Deck.</p>`}
-    </section>
-  </div>
-  <div class="side oppside">
-    <h2>Opponent <span class="who2">Never acts during your turn</span></h2>
-    <section class="block"><div class="block-head"><h3>Floodgates on their field</h3><p>Face-up when your turn starts</p></div>
-      <div id="cbFlood"></div>
-      <ul class="rows">${s.opponent.field.map((p, i) => `<li>${img(p.code)}<span>${esc(nm(p.code))}<span class="sub">${p.location === "MZONE" ? `Monster Zone ${p.sequence + 1}` : p.sequence === 5 ? "Field Zone" : `Spell & Trap Zone ${p.sequence + 1}`}, face-up</span></span><button type="button" class="icon-btn" data-rm="flood" data-i="${i}" aria-label="Remove">✕</button></li>`).join("") || `<li style="grid-template-columns:1fr" class="muted small">None. Your turn runs against an empty field.</li>`}</ul>
-      <p class="small muted">Cards are placed face-up, not activated. Some Traps only apply when activated: put those in the list below instead.</p>
-    </section>
-    <section class="block"><div class="block-head"><h3>Activated before your first action</h3><p>${s.opponent.activate.length} card(s)</p></div>
-      <div id="cbPre"></div>
-      <ul class="rows">${s.opponent.activate.map((c, i) => `<li>${img(c)}<span>${esc(nm(c))}<span class="sub">${typ(c) & TYPE.TRAP ? "Set on their field, activated at their first chance" : "In their hand, activated at their first chance"}</span></span><button type="button" class="icon-btn" data-rm="pre" data-i="${i}" aria-label="Remove">✕</button></li>`).join("") || `<li style="grid-template-columns:1fr" class="muted small">Nothing. Your turn starts clean.</li>`}</ul>
-      <p class="small muted">They resolve before you act (you can still respond to them). If one asks a question, you answer it for them.</p>
-    </section>
-    <section class="block"><div class="block-head"><h3>Luck</h3></div>
-      <div class="line"><label for="seed">Seed</label><span style="display:flex;gap:8px"><input id="seed" type="number" min="1" value="${s.seed}"><button type="button" class="btn" id="reroll">Reroll</button></span></div>
-      <p class="small muted">The seed decides the shuffle, draws, excavations and coin flips.</p>
-      <div class="line"><span>Top of your Deck <span class="small muted">(first = top card)</span></span></div>
-      <div id="cbTop"></div>
-      <ul class="rows">${s.top.map((c, i) => `<li>${img(c)}<span>${i === 0 ? "Top card" : `Card ${i + 1}`}: ${esc(nm(c))}</span><button type="button" class="icon-btn" data-rm="top" data-i="${i}" aria-label="Remove">✕</button></li>`).join("")}</ul>
-      ${s.top.length ? `<p class="small muted">With cards on top, the Deck is never shuffled (not even by effects that shuffle).</p>` : ""}
-    </section>
-  </div></div>
-  <div class="startbar"><p>${s.hand.length} in hand, ${s.field.length} on your board, ${s.opponent.field.length} floodgate(s), ${s.opponent.activate.length} activated before your turn.${lines.length ? ` ${lines.length} saved line(s).` : ""}</p>
-    <button type="button" class="btn" id="example">Load the example</button>
-    <button type="button" class="btn primary" id="start" ${s.hand.length || s.field.length ? "" : "disabled"}>Start the turn</button></div>`;
-
-  const notExtra: Filter = (r) => notToken(r) && !(r[3] & EXTRA_T);
-  combobox($("cbHand"), "Add a card to your hand", notExtra, (c) => { if (s.hand.length < 10) s.hand.push(c); renderSetup(); save(); });
-  combobox($("cbGy"), "Add a card to your GY", notToken, (c) => { s.grave.push(c); renderSetup(); save(); });
-  combobox($("cbBan"), "Add a banished card", notToken, (c) => { s.banished.push(c); renderSetup(); save(); });
-  if (placing) combobox($("cbPlace"), "Search the card to place", (r) => notToken(r) && (placing!.location === "MZONE" ? (r[3] & TYPE.MONSTER) !== 0 : placing!.sequence === 5 ? (r[3] & TYPE.FIELD) !== 0 : !(r[3] & EXTRA_T) && ((r[3] & (TYPE.SPELL | TYPE.TRAP)) !== 0 || (r[3] & 0x1000000) !== 0)), (c) => {
-    s.field = s.field.filter((p) => !(p.location === placing!.location && p.sequence === placing!.sequence));
-    s.field.push({ code: c, location: placing!.location, sequence: placing!.sequence, position: placing!.location === "SZONE" && placePos === "DEF" ? "ATK" : placePos });
-    renderSetup(); save();
-  });
-  if (s.extra.mode === "list") combobox($("cbExtra"), "Add a card to your Extra Deck", (r) => notToken(r) && (r[3] & EXTRA_T) !== 0, (c) => { (s.extra as any).cards.push(c); renderSetup(); save(); });
-  combobox($("cbFlood"), "Add a face-up card to their field", notToken, (c) => {
-    const t = typ(c);
-    if (t & TYPE.MONSTER) { const sq = [0, 1, 2, 3, 4].find((q) => !s.opponent.field.some((p) => p.location === "MZONE" && p.sequence === q)); if (sq != null) s.opponent.field.push({ code: c, location: "MZONE", sequence: sq, position: "ATK" }); }
-    else { const sq = t & TYPE.FIELD ? 5 : [0, 1, 2, 3, 4].find((q) => !s.opponent.field.some((p) => p.location === "SZONE" && p.sequence === q)); if (sq != null) { s.opponent.field = s.opponent.field.filter((p) => !(p.location === "SZONE" && p.sequence === sq)); s.opponent.field.push({ code: c, location: "SZONE", sequence: sq, position: "ATK" }); } }
-    renderSetup(); save();
-  });
-  combobox($("cbPre"), "Add a card they activate first", notToken, (c) => { s.opponent.activate.push(c); renderSetup(); save(); });
-  combobox($("cbTop"), "Put a card on top of your Deck", notExtra, (c) => { s.top.push(c); renderSetup(); save(); });
-}
-
-$("v-setup").addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null; if (!t) return;
-  const s = setup;
-  if (t.dataset.rm) {
-    const i = +t.dataset.i!;
-    const arr = { hand: s.hand, grave: s.grave, banished: s.banished, extra: (s.extra as any).cards, flood: s.opponent.field, pre: s.opponent.activate, top: s.top }[t.dataset.rm] as any[];
-    arr.splice(i, 1);
-  } else if (t.dataset.place) { const [l, q] = t.dataset.place.split("."); placing = { location: l as any, sequence: +q }; }
-  else if (t.id === "placeDone") placing = null;
-  else if (t.id === "clearSlot") s.field = s.field.filter((p) => !(p.location === placing!.location && p.sequence === placing!.sequence));
-  else if (t.dataset.pos) placePos = t.dataset.pos as any;
-  else if (t.dataset.main) s.main = t.dataset.main === "universal" ? { mode: "universal", copies: 3 } : { mode: "list", cards: [] };
-  else if (t.dataset.copies) s.main = { mode: "universal", copies: +t.dataset.copies as 1 | 2 | 3 };
-  else if (t.dataset.extra) s.extra = t.dataset.extra === "all" ? { mode: "all" } : { mode: "list", cards: [] };
-  else if (t.id === "reroll") s.seed = 1 + Math.floor(Math.random() * 999_999);
-  else if (t.id === "ydkApply") {
-    const txt = ($("ydk") as HTMLTextAreaElement).value;
-    let sec = "main"; const main: number[] = [], extra: number[] = [];
-    for (const raw of txt.split(/\r?\n/)) {
-      const l = raw.trim(); if (!l) continue;
-      if (l.startsWith("#extra")) sec = "extra"; else if (l.startsWith("!side")) sec = "side"; else if (l.startsWith("#")) sec = l.startsWith("#main") ? "main" : sec;
-      else if (/^\d+$/.test(l) && rows.has(+l)) (sec === "main" ? (isExtra(+l) ? extra : main) : sec === "extra" ? extra : []).push(+l);
-    }
-    s.main = { mode: "list", cards: main };
-    if (extra.length) s.extra = { mode: "list", cards: extra };
-  } else if (t.id === "draw5" && s.main.mode === "list") {
-    // seeded draw, same seed → same hand
-    let x = s.seed >>> 0 || 1; const rnd = () => ((x = (x * 1103515245 + 12345) >>> 0) / 2 ** 32);
-    const pool = [...s.main.cards]; s.hand = [];
-    for (let i = 0; i < 5 && pool.length; i++) s.hand.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
-  } else if (t.id === "example") { setup = structuredClone(EXAMPLE); placing = null; }
-  else if (t.id === "start") { save(); startLine(null, null); return; }
-  else return;
-  save(); renderSetup();
-});
-$("v-setup").addEventListener("change", (e) => {
-  const t = e.target as HTMLInputElement;
-  if (t.id === "banSel") banlistName = t.value;
-  else if (t.id === "seed") setup.seed = Math.max(1, +t.value || 1);
-  else return;
-  save(); renderSetup();
-});
-
-// ---------- play ----------
+// ---------- rendering ----------
 const key = (c: { controller: number; location: number; sequence: number }) => `${c.controller}.${c.location}.${c.sequence}`;
-interface Offer { list: string; label: string; detail: string; answer: Answer; card: any }
-function offersOf(p: Prompt): Offer[] {
-  const m = p.msg; const out: Offer[] = [];
-  const add = (list: string, cards: any[], action: any, label: (c: any) => string, detail: (c: any) => string = () => "") =>
-    cards.forEach((c: any, index: number) => out.push({ list, label: label(c), detail: detail(c), answer: { t: "idle", action, index }, card: c }));
-  add("activates", m.activates, "activate", () => "Activate", (c) => desc(c.description));
-  add("summons", m.summons, "summon", () => "Normal Summon");
-  add("special_summons", m.special_summons, "spsummon", (c) => c.location === 64 ? "Summon from the Extra Deck" : "Special Summon");
-  add("monster_sets", m.monster_sets, "mset", () => "Set");
-  add("spell_sets", m.spell_sets, "sset", () => "Set");
-  add("pos_changes", m.pos_changes, "repos", () => "Change position");
+interface Offer { label: string; detail: string; answer: Answer; card: any }
+function offers(): Offer[] {
+  const p: Prompt | null = st?.prompt;
+  if (!p || p.kind !== "SELECT_IDLECMD" || p.opponent) return [];
+  const m = p.msg, out: Offer[] = [];
+  const add = (cards: any[], action: any, label: (c: any) => string, detail: (c: any) => string = () => "") =>
+    cards.forEach((c: any, index: number) => out.push({ label: label(c), detail: detail(c), answer: { t: "idle", action, index }, card: c }));
+  add(m.activates, "activate", () => "Activate", (c) => desc(c.description));
+  add(m.summons, "summon", () => "Normal Summon");
+  add(m.special_summons, "spsummon", (c) => (c.location === 64 ? "Summon from the Extra Deck" : "Special Summon"));
+  add(m.monster_sets, "mset", () => "Set");
+  add(m.spell_sets, "sset", () => "Set");
+  add(m.pos_changes, "repos", () => "Change position");
   return out;
 }
+const offersAt = (k: string) => offers().filter((o) => key(o.card) === k);
+const offersIn = (loc: number) => offers().filter((o) => o.card.controller === 0 && o.card.location === loc);
 
-function renderPlay() {
-  const host = $("v-play");
-  if (!cur) { host.innerHTML = `<div class="setup"><p class="notice">No line yet. <a href="#setup">Set up a turn</a> and start it.</p></div>`; return; }
-  if (!st) { host.innerHTML = `<div class="setup">${lastError ? `<p class="notice warn">${esc(lastError)}</p>` : ""}<p class="notice">Loading the duel…</p></div>`; return; }
-  const b = st.board, p: Prompt | null = st.prompt;
-  const idle = p?.kind === "SELECT_IDLECMD" && !p.opponent;
-  const offers = idle ? offersOf(p!) : [];
-  const offeredKeys = new Set(offers.map((o) => key(o.card)));
-  // zones the current SELECT_PLACE / DISFIELD allows → response place
-  const targets = new Map<string, any>();
-  if (p && (p.kind === "SELECT_PLACE" || p.kind === "SELECT_DISFIELD")) {
-    const mask = p.msg.field_mask;
-    for (let bit = 0; bit < 32; bit++) {
-      if (mask & (1 << bit)) continue;
-      const pl = bit < 16 ? p.player : 1 - p.player, bb = bit % 16;
-      if (bb < 7) targets.set(`${pl}.4.${bb}`, { player: pl, location: 4, sequence: bb });
-      else if (bb >= 8 && bb < 13) targets.set(`${pl}.8.${bb - 8}`, { player: pl, location: 8, sequence: bb - 8 });
-      else if (bb === 13) targets.set(`${pl}.8.5`, { player: pl, location: 0x100, sequence: 0 });
-      else if (bb >= 14) targets.set(`${pl}.8.${bb === 14 ? 0 : 4}`, { player: pl, location: 0x200, sequence: bb - 14 });
-    }
-  }
-  curTargets = targets;
-  const zone = (pl: number, loc: number, sq: number, label: string) => {
-    const c = (loc === 4 ? b.players[pl].monsters : b.players[pl].spells)[sq];
-    const k = `${pl}.${loc}.${sq}`;
-    if (targets.has(k) && !c) return `<button type="button" class="z target" data-target="${k}" aria-label="Choose ${label}">${label}</button>`;
-    if (c) {
-      const off = offeredKeys.has(k), faceDown = c.position & 0xA;
-      const code = faceDown && pl === 1 ? null : c.code;
-      return `<button type="button" class="z card ${pl ? "opp" : ""} ${off ? "offered" : ""} ${selected === k ? "sel" : ""} ${targets.has(k) ? "target" : ""}" data-card="${k}" ${targets.has(k) ? `data-target="${k}"` : ""} title="${esc(code ? nm(code) : "Face-down")}${c.attack != null && c.position & 0x5 && loc === 4 ? ` · ${c.attack}/${c.defense ?? "-"}` : ""}${c.overlayCards?.length ? ` · ${c.overlayCards.length} material(s)` : ""}" style="${c.position & 0xC && loc === 4 ? "transform:rotate(90deg) scale(.86)" : ""}">${faceDown && pl === 0 ? `<span style="opacity:.55">${img(c.code)}</span>` : img(code)}${c.overlayCards?.length ? `<b class="ov">${c.overlayCards.length}</b>` : ""}</button>`;
-    }
-    return `<span class="z ${pl ? "opp" : ""} ${loc === 4 && sq >= 5 ? "emz" : ""}"><span class="zl">${label}</span></span>`;
-  };
-  const pile = (pl: number, what: string, n: number, label: string, faceDown: boolean, top?: number) => `<button type="button" class="z pile ${pl ? "opp" : ""} pilebtn" data-pile="${pl}.${what}" aria-label="${label}, ${n}">${n ? (faceDown ? `<span class="facedown cardimg"></span>` : img(top ?? null)) : `<span class="zl">${label}</span>`}<b>${n}</b></button>`;
-  const P0 = b.players[0], P1 = b.players[1];
-  const emz = (sq: number) => { // shared EMZ: column 2 = your 5 / their 6, column 4 = your 6 / their 5
-    const mine = P0.monsters[sq], theirs = P1.monsters[sq === 5 ? 6 : 5];
-    return mine || !theirs ? zone(0, 4, sq, "EMZ") : zone(1, 4, sq === 5 ? 6 : 5, "EMZ");
-  };
-  const mat = `<div class="mat">
-    <div class="mrow opp">${pile(1, "deck", P1.deck, "Deck", true)}${[4, 3, 2, 1, 0].map((q) => zone(1, 8, q, `S${q + 1}`)).join("")}${pile(1, "extra", P1.extra, "Extra", true)}</div>
-    <div class="mrow opp">${pile(1, "grave", P1.grave.length, "GY", false, P1.grave.at(-1)?.code)}${[4, 3, 2, 1, 0].map((q) => zone(1, 4, q, `M${q + 1}`)).join("")}${zone(1, 8, 5, "Field")}</div>
-    <div class="mrow mid"><span class="z gap"></span><span class="z gap"></span>${emz(5)}<span class="z gap"></span>${emz(6)}<span class="z gap"></span>${pile(1, "banished", P1.banished.length, "Ban.", false, P1.banished.at(-1)?.code)}</div>
-    <div class="mrow">${zone(0, 8, 5, "Field")}${[0, 1, 2, 3, 4].map((q) => zone(0, 4, q, `M${q + 1}`)).join("")}${pile(0, "grave", P0.grave.length, "GY", false, P0.grave.at(-1)?.code)}</div>
-    <div class="mrow">${pile(0, "extra", P0.extra, "Extra", true)}${[0, 1, 2, 3, 4].map((q) => zone(0, 8, q, `S${q + 1}${q === 0 || q === 4 ? " P" : ""}`)).join("")}${pile(0, "deck", P0.deck, "Deck", true)}</div>
-  </div>`;
-  const hand = P0.hand.map((c: any) => {
-    const k = `0.2.${c.sequence}`, off = offeredKeys.has(k);
-    return `<li><button type="button" class="hc ${off ? "offered" : ""} ${selected === k ? "sel" : ""}" data-card="${k}" ${off ? "" : 'aria-disabled="true"'} aria-label="${esc(nm(c.code))}${off ? ", actions available" : ""}" title="${esc(nm(c.code))}">${img(c.code)}</button></li>`;
-  }).join("");
-  const lingering = (cur.setup.opponent.activate ?? []).map((c) => `<b>${esc(nm(c))}</b>`).join(", ");
-  const chain = (b.chain ?? []).map((c: any, i: number) => `<li class="${c.controller ? "opp" : ""}"><span class="cl">${i + 1}</span>${img(c.code)}<div><b>${esc(nm(c.code))}</b><span>${esc(desc(c.description))}</span></div></li>`).join("");
-
-  host.innerHTML = `<main class="play">
-    <section class="table" aria-label="Field">
-      <div class="opp-hand"><span class="who">Opponent</span><span class="muted small">Never acts this turn${P1.hand.length ? ` · ${P1.hand.length} card(s) in hand` : ""}</span>
-        ${lingering ? `<p class="lingering small"><span class="dot"></span>Set up to act before your first action: ${lingering}</p>` : ""}</div>
-      ${mat}
-      <div class="you-bar"><span class="who">You</span><span class="muted small">Turn 1 · going first · Deck ${P0.deck.toLocaleString()} · Extra ${P0.extra.toLocaleString()}</span></div>
-      <ul class="handrow" aria-label="Your hand">${hand}</ul>
-      <div id="drawer"></div>
-    </section>
-    <aside class="rail">
-      <section class="panel prompt" aria-live="polite">${renderPrompt(p, offers, targets)}</section>
-      ${chain ? `<section class="panel"><div class="panel-head"><h2>Chain</h2></div><ol class="chain">${chain}</ol></section>` : ""}
-      <section class="panel"><div class="panel-head"><h2>Log</h2><a class="small" href="#lines">Lines (${lines.length})</a></div>
-        ${pendingNote ? `<p class="notice" style="margin:10px 14px 0">${esc(pendingNote)}</p>` : ""}
-        ${st.errors?.length ? `<p class="notice warn" style="margin:10px 14px 0">Script messages: ${esc(st.errors.join(" | ").slice(0, 300))}</p>` : ""}
-        <ol class="log" id="log">${renderLog()}</ol>
-        <p class="engine-ver">seed ${cur.setup.seed} · ${esc(banlistName || "no banlist")} · Deck ${st.deckSize.main.toLocaleString()} / Extra ${st.deckSize.extra.toLocaleString()} · build ${(st.timing.createMs / 1000).toFixed(1)} s</p>
-      </section>
-    </aside></main>`;
-  const log = document.getElementById("log"); if (log) log.scrollTop = 1e6;
-  pendingNote = "";
+function cardBtn(c: any, k: string, extraCls = "") {
+  const act = offersAt(k).length ? " act" : "";
+  const loc = +k.split(".")[1]; // board query has no location field: the key carries it
+  const face = (loc === 4 || loc === 8) && c.position & 0xA; // face-down on the field (hand cards report face-down too)
+  const def = c.position & 0xC && loc === 4;
+  const stat = loc === 4 && !face && c.attack != null ? `<span class="stat">${c.attack}${typeof c.link === "number" && c.link ? ` · L${c.link}` : typeof c.defense === "number" ? `/${c.defense}` : ""}</span>` : "";
+  return `<button type="button" class="cardbtn${act}${face ? " fd" : ""}${def ? " def" : ""} ${extraCls}" data-card="${k}" aria-haspopup="menu" aria-label="${esc(nm(c.code))}${face ? " (face-down)" : ""}${act ? ", has actions" : ""}">${img(c.code)}${c.overlayCards?.length ? `<b class="ov">${c.overlayCards.length}</b>` : ""}${stat}</button>`;
 }
 
-function renderPrompt(p: Prompt | null, offers: Offer[], targets: Map<string, any>): string {
+function renderMat() {
+  const P = st.board.players[0];
+  const zone = (loc: 4 | 8, sq: number, label: string, cls = "") => {
+    const c = (loc === 4 ? P.monsters : P.spells)[sq], k = `0.${loc}.${sq}`;
+    if (targets.has(k) && !c) return `<button type="button" class="z target ${cls}" data-target="${k}" aria-label="Choose ${label}">${label}</button>`;
+    if (c) return `<div class="z ${cls}">${cardBtn(c, k, targets.has(k) ? "target" : "")}</div>`;
+    return `<div class="z ${cls}">${label}</div>`;
+  };
+  const pile = (loc: number, label: string, cards: any[] | null, n: number) => {
+    const act = offersIn(loc).length ? " act" : "";
+    const top = cards?.at(-1);
+    const face = top ? img(top.code) : n && !cards ? `<span class="back"></span>` : `<span>${label}</span>`;
+    return `<div class="z pile"><button type="button" class="cardbtn${act}${n ? "" : " empty"}" data-pile="${loc}" aria-haspopup="menu" aria-label="${label}, ${n} card(s)${act ? ", has actions" : ""}">${face}</button>${n ? `<span class="n">${n.toLocaleString()}</span>` : ""}</div>`;
+  };
+  const gap = `<div class="z gap"></div>`;
+  $("mat").innerHTML = [
+    gap, gap, zone(4, 5, "EMZ", "emz"), gap, zone(4, 6, "EMZ", "emz"), gap, pile(32, "Banished", P.banished, P.banished.length),
+    zone(8, 5, "Field"), ...[0, 1, 2, 3, 4].map((q) => zone(4, q, `M${q + 1}`)), pile(16, "GY", P.grave, P.grave.length),
+    pile(64, "Extra", null, P.extra), ...[0, 1, 2, 3, 4].map((q) => zone(8, q, `S${q + 1}`)), pile(1, "Deck", null, P.deck),
+  ].join("");
+}
+
+function renderHand() {
+  const H = st.board.players[0].hand;
+  $("handLbl").innerHTML = `<b>Hand ${H.length}</b><br>Right-click (or click) a card for its actions`;
+  $("hand").innerHTML = H.length
+    ? H.map((c: any) => `<li>${cardBtn(c, `0.2.${c.sequence}`)}</li>`).join("")
+    : `<li class="empty">Your hand is empty. Add cards from the search on the right,<br>or <button type="button" class="linkish" id="example">load an example hand</button>.</li>`;
+}
+
+function renderOpp() {
+  const o = work.setup.opponent;
+  const chip = (c: number, when: string, rm: string) => `<span class="fg">${img(c, 22, 32)}<span>${esc(nm(c))}</span><span class="when">${when}</span><button type="button" data-rmopp="${rm}" aria-label="Remove ${esc(nm(c))}">✕</button></span>`;
+  $("opp").innerHTML = `<span class="lbl">Opponent</span>
+    ${o.field.map((p, i) => chip(p.code, "on their field", `f${i}`)).join("")}
+    ${o.activate.map((c, i) => chip(c, "activated before your turn", `a${i}`)).join("")}
+    <button type="button" class="addfg" id="addOpp">+ Floodgate or pre-turn card</button>
+    <span class="spacer"></span><span class="muted small">They never respond during your turn</span>`;
+}
+
+function renderAsk() {
+  const p: Prompt | null = st.prompt, el = $("ask");
   const err = lastError ? `<p class="err">${esc(lastError)}</p>` : "";
-  if (!p) return `<div class="panel-head"><h2>${st.ended ? "Turn over" : "No prompt"}</h2>${st.ended ? '<span class="pill ok">End board</span>' : ""}</div><div class="panel-body">${err}<p class="small muted">${st.ended ? "Your turn ended. Compare this board with other lines, or use “Try something else here” in the log." : ""}</p><div class="pfoot"><a class="btn" href="#lines">Compare lines</a></div></div>`;
-  const m = p.msg;
-  const who = p.opponent ? `<span class="pill opp">Their choice (you answer)</span>` : `<span class="pill now">Your choice</span>`;
-  const src = p.source ? `<p class="small muted">${esc(nm(p.source))}</p>` : "";
+  const chainCards = st.board.chain ?? [];
+  const chain = chainCards.length ? `<div class="chain">Chain: ${chainCards.map((c: any, i: number) => `<span class="${c.controller ? "opp" : ""}">${i + 1}. ${esc(nm(c.code))}</span>`).join("")}</div>` : "";
+  el.className = "ask" + (p && p.kind !== "SELECT_IDLECMD" ? (p.opponent ? " opp-q" : " need") : "");
+  const viewing = viewAt != null ? `<div class="row" style="margin-bottom:8px"><p class="q"><b>You're looking at step ${viewAt}.</b><small>Act here to try something else: the ${work.log.length - viewAt} step(s) after it are dropped (save the combo first to keep them).</small></p><button type="button" class="btn" id="latest">Back to the latest step</button></div>` : "";
+  if (!p) { el.innerHTML = viewing + `<div class="row"><p class="q"><b>${st.ended ? "Your turn is over." : "No question."}</b><small>${st.ended ? "This is your end board. Save it as a combo, or click a step below to try another line." : ""}</small></p></div>${err}`; return; }
+  const who = p.opponent ? `<div class="who opp">Your opponent's choice (you answer for them)</div>` : "";
+  const src = p.source ? img(p.source, 34, 50) : "";
   const auto = `<button type="button" class="linkish" data-auto="1">Let the engine choose</button>`;
-  const head = (t: string) => `<div class="panel-head"><h2>${esc(t)}</h2>${who}</div>`;
+  const m = p.msg;
+  const bar = (q: string, sub: string, buttons: string, lead = src) => `<div class="row">${lead}<p class="q"><b>${q}</b>${sub ? `<small>${sub}</small>` : ""}</p>${buttons}</div>`;
+  let html = "";
   switch (p.kind) {
     case "SELECT_IDLECMD": {
-      const groups = new Map<string, Offer[]>();
-      for (const o of offers) { const k = key(o.card); groups.set(k, [...(groups.get(k) ?? []), o]); }
-      const order = [...groups.entries()].sort(([a], [b]) => (a === selected ? -1 : b === selected ? 1 : 0));
-      const extraN = [...groups.values()].filter((g) => g[0].card.location === 64).length;
-      const item = ([k, g]: [string, Offer[]]) => `<li class="${k === selected ? "hl" : ""}">${img(g[0].card.code)}<div><div class="nm">${esc(nm(g[0].card.code))}</div><div class="zn">${esc(zoneName(g[0].card))}</div>
-        <ul class="acts">${g.map((o) => `<li><button type="button" class="act" data-answer='${esc(JSON.stringify(o.answer))}'><b>${esc(o.label)}</b>${o.detail ? `<span>${esc(o.detail)}</span>` : ""}</button></li>`).join("")}</ul></div></li>`;
-      const inExtra = order.filter(([, g]) => g[0].card.location === 64), rest = order.filter(([, g]) => g[0].card.location !== 64);
-      return `${head("Your move")}<div class="panel-body">${err}
-        <p class="small muted">${groups.size} card(s) can act. Click a gold-edged card to bring its actions to the top.</p>
-        <ul class="offers">${rest.map(item).join("")}
-        ${inExtra.length ? `<li style="display:block;background:none;padding:0"><p class="group-t">Extra Deck summons (${extraN})</p></li>${inExtra.map(item).join("")}` : ""}</ul>
-        <div class="pfoot">${m.to_bp ? `<button type="button" class="btn" data-answer='{"t":"idle","action":"bp"}'>Battle Phase</button>` : ""}${m.to_ep ? `<button type="button" class="btn" data-answer='{"t":"idle","action":"ep"}'>End the turn</button>` : ""}</div></div>`;
+      const n = new Set(offers().map((o) => key(o.card))).size;
+      html = bar("Your move", n ? `${n} card(s) can act: they have a gold edge. Right-click one for its actions.` : "No card can act right now.",
+        `${m.to_bp ? `<button type="button" class="btn" data-answer='{"t":"idle","action":"bp"}'>Battle Phase</button>` : ""}${m.to_ep ? `<button type="button" class="btn" data-answer='{"t":"idle","action":"ep"}'>End the turn</button>` : ""}`, "");
+      break;
     }
+    case "SELECT_BATTLECMD":
+      html = bar("Battle Phase", "You go first, so there are no attacks.", `<button type="button" class="btn" data-answer='{"t":"battle","action":"m2"}'>Main Phase 2</button><button type="button" class="btn" data-answer='{"t":"battle","action":"ep"}'>End the turn</button>`, "");
+      break;
     case "SELECT_CHAIN":
-      return `${head(m.forced ? "Activate a mandatory effect" : "Respond?")}<div class="panel-body">${err}<p class="small muted">${m.forced ? "One of these must be activated." : "You can chain one of these, or not."}</p>
-        <ul class="offers">${m.selects.map((c: any, i: number) => `<li>${img(c.code)}<div><div class="nm">${esc(nm(c.code))}</div><div class="zn">${esc(zoneName(c))}</div><ul class="acts"><li><button type="button" class="act" data-answer='{"t":"index","index":${i}}'><b>Activate</b><span>${esc(desc(c.description))}</span></button></li></ul></div></li>`).join("")}</ul>
-        <div class="pfoot">${m.forced ? "" : `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Don't respond</button>`}</div></div>`;
+      html = bar(m.forced ? "Activate a mandatory effect" : "Respond?", m.forced ? "One of these must be activated." : "You can chain one of these, or not.", m.forced ? "" : `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Don't respond</button>`, "")
+        + `<ul class="acts">${m.selects.map((c: any, i: number) => `<li><button type="button" class="opt" data-answer='{"t":"index","index":${i}}'>${img(c.code, 34, 50)}<div><b>${esc(nm(c.code))}</b> <span>${esc(zoneName(c))} · ${esc(desc(c.description) || "Activate")}</span></div></button></li>`).join("")}</ul>`;
+      break;
     case "SELECT_EFFECTYN": case "SELECT_YESNO": {
-      const t = p.kind === "SELECT_EFFECTYN" ? `Use the effect of ${nm(m.code)}?` : desc(m.description) || "Yes or no?";
-      return `${head(t)}<div class="panel-body">${err}${p.kind === "SELECT_EFFECTYN" ? `<div class="sel-card"><div>${img(m.code)}</div><p class="small">${esc(desc(m.description))}</p></div>` : src}
-        <div class="pfoot"><button type="button" class="btn primary" data-answer='{"t":"yesno","yes":true}'>Yes</button><button type="button" class="btn" data-answer='{"t":"yesno","yes":false}'>No</button></div></div>`;
+      const q = p.kind === "SELECT_EFFECTYN" ? `Use the effect of ${nm(m.code)}?` : desc(m.description) || "Yes or no?";
+      html = bar(esc(q), p.kind === "SELECT_EFFECTYN" ? esc(desc(m.description)) : "", `<button type="button" class="btn gold" data-answer='{"t":"yesno","yes":true}'>Yes</button><button type="button" class="btn" data-answer='{"t":"yesno","yes":false}'>No</button>`, p.kind === "SELECT_EFFECTYN" ? img(m.code, 34, 50) : src);
+      break;
     }
     case "SELECT_OPTION":
-      return `${head("Choose an option")}<div class="panel-body">${err}${src}<ul class="acts">${m.options.map((o: number, i: number) => `<li><button type="button" class="act" data-answer='{"t":"index","index":${i}}'><b>${esc(desc(o))}</b></button></li>`).join("")}</ul></div>`;
+      html = bar("Choose an option", "", "") + `<ul class="acts">${m.options.map((o: number, i: number) => `<li><button type="button" class="opt" style="grid-template-columns:1fr" data-answer='{"t":"index","index":${i}}'><b>${esc(desc(o) || `Option ${i + 1}`)}</b></button></li>`).join("")}</ul>`;
+      break;
     case "SELECT_CARD": case "SELECT_TRIBUTE": case "SELECT_SUM": {
-      const cands = m.selects;
-      const must = p.kind === "SELECT_SUM" ? m.selects_must : [];
-      const filt = (document.getElementById("cf") as HTMLInputElement | null)?.value ?? "";
-      // copies of one card in the Deck are interchangeable: show each Deck card once
-      const seenDeck = new Set<number>();
+      const cands = m.selects, must = p.kind === "SELECT_SUM" ? m.selects_must : [];
+      const filt = ((el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "").toLowerCase();
+      const seen = new Set<number>(); // Deck copies are interchangeable: show each once
       const shown = cands.map((c: any, i: number) => ({ c, i })).filter(({ c, i }: any) => {
-        if (filt && !nm(c.code).toLowerCase().includes(filt.toLowerCase())) return false;
+        if (filt && !nm(c.code).toLowerCase().includes(filt)) return false;
         if (c.location !== 1) return true;
-        if (seenDeck.has(c.code)) return picks.includes(i);
-        seenDeck.add(c.code); return true;
+        if (seen.has(c.code)) return picks.includes(i);
+        seen.add(c.code); return true;
       });
       const sum = p.kind === "SELECT_SUM" ? [...must, ...picks.map((i) => cands[i])].reduce((a: number, c: any) => a + (c.amount & 0xffff), 0) : 0;
       const min = p.kind === "SELECT_SUM" ? 1 : m.min, max = p.kind === "SELECT_SUM" ? cands.length : m.max;
-      const ready = p.kind === "SELECT_SUM" ? picks.length > 0 : picks.length >= min && picks.length <= max;
-      return `${head(hintTitle(p.hint) || "Choose card(s)")}<div class="panel-body">${err}${src}
-        <p class="small muted">${p.kind === "SELECT_SUM" ? `Reach ${m.amount}${m.select_max ? " or more" : ""}: now ${sum}.` : `Choose ${min === max ? min : `${min} to ${max}`} of ${cands.length}.`}${must.length ? ` Already counted: ${must.map((c: any) => esc(nm(c.code))).join(", ")}.` : ""}</p>
-        ${cands.length > 12 ? `<div class="search" style="margin-top:8px"><label class="sr-only" for="cf">Filter</label><input id="cf" type="search" placeholder="Filter the ${cands.length} offered cards" value="${esc(filt)}"></div>` : ""}
-        <ul class="cgrid">${shown.slice(0, 120).map(({ c, i }: any) => `<li><button type="button" class="cand" data-pick="${i}" aria-pressed="${picks.includes(i)}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span>${p.kind === "SELECT_SUM" ? `<span class="amt">${c.amount & 0xffff}${c.amount >> 16 ? ` or ${c.amount >> 16}` : ""}</span>` : ""}</button></li>`).join("")}</ul>
-        ${shown.length > 120 ? `<p class="small muted">${shown.length - 120} more: type in the filter.</p>` : ""}
-        <div class="pfoot"><span class="small">${picks.length} chosen</span><span><button type="button" class="btn primary" id="confirmPick" ${ready ? "" : "disabled"}>Confirm</button></span></div><p style="margin-top:8px">${auto}</p></div>`;
+      const ready = picks.length >= min && picks.length <= max;
+      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), p.kind === "SELECT_SUM" ? `Reach ${m.amount}: now ${sum}.` : `Choose ${min === max ? min : `${min} to ${max}`} of ${cands.length}. ${picks.length} chosen.`,
+        `${cands.length > 12 ? `<label class="sr" for="cf">Filter</label><input id="cf" type="search" placeholder="Filter the ${cands.length} cards" value="${esc(filt)}">` : ""}<button type="button" class="btn gold" id="confirmPick" ${ready ? "" : "disabled"}>Confirm</button>`)
+        + `<ul class="cgrid">${shown.slice(0, 80).map(({ c, i }: any) => `<li><button type="button" class="cand" data-pick="${i}" aria-pressed="${picks.includes(i)}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span>${p.kind === "SELECT_SUM" ? `<span class="amt">${c.amount & 0xffff}</span>` : ""}</button></li>`).join("")}</ul>
+        ${shown.length > 80 ? `<p class="small muted">${shown.length - 80} more: type in the filter.</p>` : ""}<p class="small">${auto}</p>`;
+      break;
     }
     case "SELECT_UNSELECT_CARD": {
       const all = [...m.select_cards.map((c: any) => ({ c, on: false })), ...m.unselect_cards.map((c: any) => ({ c, on: true }))];
-      return `${head(hintTitle(p.hint) || "Choose card(s)")}<div class="panel-body">${err}${src}<p class="small muted">Choose one at a time (${m.min}–${m.max}). Gold = already chosen; click it to take it back.</p>
-        <ul class="cgrid">${all.map(({ c, on }, i) => `<li><button type="button" class="cand" data-answer='{"t":"index","index":${i}}' aria-pressed="${on}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span></button></li>`).join("")}</ul>
-        <div class="pfoot">${m.can_finish || m.can_cancel ? `<button type="button" class="btn primary" data-answer='{"t":"index","index":null}'>${m.can_finish ? "Done" : "Cancel"}</button>` : ""}</div></div>`;
+      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), `One at a time (${m.min}–${m.max}). Gold = chosen; click it to take it back.`,
+        m.can_finish || m.can_cancel ? `<button type="button" class="btn gold" data-answer='{"t":"index","index":null}'>${m.can_finish ? "Done" : "Cancel"}</button>` : "")
+        + `<ul class="cgrid">${all.map(({ c, on }, i) => `<li><button type="button" class="cand" data-answer='{"t":"index","index":${i}}' aria-pressed="${on}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span></button></li>`).join("")}</ul>`;
+      break;
     }
     case "SELECT_PLACE": case "SELECT_DISFIELD":
-      return `${head(p.kind === "SELECT_PLACE" ? "Choose a zone" : "Choose a zone to disable")}<div class="panel-body">${err}${src}<p class="small muted">The zones the engine allows glow on the field${m.count > 1 ? ` (choose ${m.count})` : ""}.${placeSel.length ? ` Chosen: ${placeSel.length}.` : ""}</p>
-        <div class="pfoot"><button type="button" class="btn" data-auto="1">Any free zone</button></div></div>`;
+      html = bar(p.kind === "SELECT_PLACE" ? "Choose a zone" : "Choose a zone to disable", "The zones you can use glow on your field.", `<button type="button" class="btn" data-auto="1">Any zone</button>`);
+      break;
     case "SELECT_POSITION": {
       const P: [number, string][] = [[1, "Face-up Attack"], [4, "Face-up Defense"], [2, "Face-down Attack"], [8, "Face-down Defense"]];
-      return `${head(`Position for ${nm(m.code)}`)}<div class="panel-body">${err}<div class="choicebtns">${P.filter(([v]) => m.positions & v).map(([v, t]) => `<button type="button" class="btn" data-answer='{"t":"position","position":${v}}'>${t}</button>`).join("")}</div></div>`;
+      html = bar(`Position for ${esc(nm(m.code))}`, "", `<div class="choices">${P.filter(([v]) => m.positions & v).map(([v, t]) => `<button type="button" class="btn" data-answer='{"t":"position","position":${v}}'>${t}</button>`).join("")}</div>`, img(m.code, 34, 50));
+      break;
     }
     case "ANNOUNCE_CARD":
-      return `${head("Declare a card name")}<div class="panel-body">${err}${src}<p class="small muted">Type any card. If the effect doesn't allow it, the engine refuses and you choose again.</p><div id="cbAnnounce" style="margin-top:8px"></div></div>`;
+      html = bar("Declare a card name", "If the effect doesn't allow that card, the engine refuses and you choose again.", `<div id="cbAnnounce" style="width:300px"></div>`);
+      break;
     case "ANNOUNCE_NUMBER":
-      return `${head("Declare a number")}<div class="panel-body">${err}${src}<div class="choicebtns">${m.options.map((v: number, i: number) => `<button type="button" class="btn" data-answer='{"t":"number","index":${i}}'>${v}</button>`).join("")}</div></div>`;
+      html = bar("Declare a number", "", `<div class="choices">${m.options.map((v: number, i: number) => `<button type="button" class="btn" data-answer='{"t":"number","index":${i}}'>${v}</button>`).join("")}</div>`);
+      break;
     case "ANNOUNCE_RACE": case "ANNOUNCE_ATTRIB": {
       const RACES = ["Warrior", "Spellcaster", "Fairy", "Fiend", "Zombie", "Machine", "Aqua", "Pyro", "Rock", "Winged Beast", "Plant", "Insect", "Thunder", "Dragon", "Beast", "Beast-Warrior", "Dinosaur", "Fish", "Sea Serpent", "Reptile", "Psychic", "Divine-Beast", "Creator God", "Wyrm", "Cyberse", "Illusion"];
       const ATTR = ["EARTH", "WATER", "FIRE", "WIND", "LIGHT", "DARK", "DIVINE"];
-      const names = p.kind === "ANNOUNCE_RACE" ? RACES : ATTR;
-      const t = p.kind === "ANNOUNCE_RACE" ? "races" : "attributes";
-      return `${head(p.kind === "ANNOUNCE_RACE" ? "Declare a Type" : "Declare an Attribute")}<div class="panel-body">${err}${src}<div class="choicebtns">${names.map((n, i) => (m.available & 2 ** i) ? `<button type="button" class="btn" data-answer='{"t":"${t}","${t}":[${2 ** i}]}'>${n}</button>` : "").join("")}</div></div>`;
+      const race = p.kind === "ANNOUNCE_RACE", t = race ? "races" : "attributes";
+      html = bar(race ? "Declare a Type" : "Declare an Attribute", "", "") + `<div class="choices" style="margin-top:8px">${(race ? RACES : ATTR).map((n, i) => (m.available & 2 ** i ? `<button type="button" class="btn" data-answer='{"t":"${t}","${t}":[${2 ** i}]}'>${n}</button>` : "")).join("")}</div>`;
+      break;
     }
-    case "SELECT_COUNTER":
-      return `${head("Remove counters")}<div class="panel-body">${err}${src}<p class="small muted">Remove ${m.count} counter(s).</p><p>${auto}</p></div>`;
     case "SORT_CARD": case "SORT_CHAIN":
-      return `${head(p.kind === "SORT_CHAIN" ? "Order the triggers" : "Order the cards")}<div class="panel-body">${err}<ol class="small">${m.cards.map((c: any) => `<li>${esc(nm(c.code))}</li>`).join("")}</ol>
-        <div class="pfoot"><button type="button" class="btn primary" data-answer='{"t":"order","order":null}'>Keep this order</button></div><p class="small muted">Reordering is not in this POC yet.</p></div>`;
+      html = bar(p.kind === "SORT_CHAIN" ? "Order the triggers" : "Order the cards", `${m.cards.map((c: any) => esc(nm(c.code))).join(", ")} (reordering is not in this POC: the engine's order is kept)`, `<button type="button" class="btn gold" data-answer='{"t":"order","order":null}'>Keep this order</button>`);
+      break;
     default:
-      return `${head(p.kind)}<div class="panel-body">${err}<p class="small muted">No panel for this prompt yet.</p><p>${auto}</p></div>`;
+      html = bar(p.kind, "No panel for this question yet.", auto);
+  }
+  el.innerHTML = viewing + who + html + chain + err;
+  const h = document.getElementById("cbAnnounce");
+  if (h) combobox(h, "Search a card name", () => true, (c) => answer({ t: "card", code: c }));
+}
+
+// SELECT_PLACE: player 0 zones the engine allows → response place
+function computeTargets() {
+  targets = new Map();
+  const p: Prompt | null = st?.prompt;
+  if (!p || (p.kind !== "SELECT_PLACE" && p.kind !== "SELECT_DISFIELD") || p.player !== 0) return;
+  const mask = p.msg.field_mask;
+  for (let b = 0; b < 16; b++) {
+    if (mask & (1 << b)) continue;
+    if (b < 7) targets.set(`0.4.${b}`, { player: 0, location: 4, sequence: b });
+    else if (b >= 8 && b < 13) targets.set(`0.8.${b - 8}`, { player: 0, location: 8, sequence: b - 8 });
+    else if (b === 13) targets.set(`0.8.5`, { player: 0, location: 0x100, sequence: 0 });
+    else if (b >= 14) targets.set(`0.8.${b === 14 ? 0 : 4}`, { player: 0, location: 0x200, sequence: b - 14 });
   }
 }
 
-function answerLabel(s: any): string {
+function answerLabel(s: any): { text: string; card: number | null; pass?: boolean } {
   const p: Prompt = s.prompt, a: Answer = s.answer, m = p.msg;
   const card = (c: any) => (c ? nm(c.code) : "?");
   switch (a.t) {
     case "idle": {
       const list = { activate: m.activates, summon: m.summons, spsummon: m.special_summons, mset: m.monster_sets, sset: m.spell_sets, repos: m.pos_changes } as any;
       const c = list[a.action]?.[a.index ?? 0];
-      return a.action === "ep" ? "End the turn" : a.action === "bp" ? "Battle Phase" : `${{ activate: "Activate", summon: "Normal Summon", spsummon: "Special Summon", mset: "Set", sset: "Set", repos: "Change position of" }[a.action]} ${card(c)}${a.action === "activate" && c ? ` (${desc(c.description)})` : ""}`;
+      if (a.action === "ep") return { text: "End the turn", card: null };
+      if (a.action === "bp") return { text: "Battle Phase", card: null };
+      const verb = { activate: "Activate", summon: "Normal Summon", spsummon: c?.location === 64 ? "Summon" : "Special Summon", mset: "Set", sset: "Set", repos: "Change position of" }[a.action];
+      return { text: `${verb} ${card(c)}${a.action === "activate" && desc(c?.description) ? `: ${desc(c.description)}` : ""}`, card: c?.code ?? null };
     }
     case "index":
-      if (p.kind === "SELECT_CHAIN") return a.index == null ? "Don't respond" : `Respond with ${card(m.selects[a.index])}`;
-      if (p.kind === "SELECT_OPTION") return `Option: ${desc(m.options[a.index ?? 0])}`;
-      if (p.kind === "SELECT_UNSELECT_CARD") return a.index == null ? "Done choosing" : `Choose ${card([...m.select_cards, ...m.unselect_cards][a.index])}`;
-      return `Choice ${a.index}`;
-    case "indices": return `${hintTitle(p.hint) || "Choose"}: ${a.indices.map((i) => card(m.selects[i])).join(", ")}`;
-    case "yesno": return `${p.kind === "SELECT_EFFECTYN" ? `Use ${nm(m.code)}` : desc(m.description) || "Yes/No"}: ${a.yes ? "yes" : "no"}`;
-    case "places": return `Zone: ${a.places.map((z) => zoneName({ controller: z.player, location: z.location === 0x100 ? 8 : z.location === 0x200 ? 8 : z.location, sequence: z.location === 0x100 ? 5 : z.location === 0x200 ? z.sequence * 4 : z.sequence })).join(", ")}`;
-    case "position": return `Position: ${{ 1: "face-up Attack", 2: "face-down Attack", 4: "face-up Defense", 8: "face-down Defense" }[a.position] ?? a.position}`;
-    case "card": return `Declare ${nm(a.code)}`;
-    case "auto": return `${p.kind.replace("SELECT_", "").toLowerCase()}: the engine chose`;
-    default: return a.t;
+      if (p.kind === "SELECT_CHAIN") return a.index == null ? { text: "Pass", card: null, pass: true } : { text: `Chain ${card(m.selects[a.index])}`, card: m.selects[a.index]?.code };
+      if (p.kind === "SELECT_OPTION") return { text: desc(m.options[a.index ?? 0]) || "Option", card: p.source };
+      if (p.kind === "SELECT_UNSELECT_CARD") { const c = [...m.select_cards, ...m.unselect_cards][a.index ?? -1]; return c ? { text: `Choose ${card(c)}`, card: c.code } : { text: "Done", card: null, pass: true }; }
+      return { text: `Choice ${a.index}`, card: p.source };
+    case "indices": return { text: `${hintTitle(p.hint).replace(/^Choose (the )?/, "") || "Chose"}: ${a.indices.map((i) => card(m.selects[i])).join(", ")}`, card: m.selects[a.indices[0]]?.code ?? null };
+    case "yesno": return { text: `${p.kind === "SELECT_EFFECTYN" ? `${nm(m.code)}: use effect` : desc(m.description) || "Yes/No"}: ${a.yes ? "yes" : "no"}`, card: p.kind === "SELECT_EFFECTYN" ? m.code : p.source };
+    case "places": return { text: "Zone", card: null, pass: true };
+    case "position": return { text: { 1: "ATK", 2: "Set", 4: "DEF", 8: "Set" }[a.position] ?? "Position", card: null, pass: true };
+    case "card": return { text: `Declare ${nm(a.code)}`, card: a.code };
+    case "order": return { text: "Order", card: null, pass: true };
+    case "auto": return { text: "Auto", card: null, pass: true };
+    default: return { text: a.t, card: p.source };
   }
 }
 
-function eventLine(e: any): string | null {
-  const who = (c: number) => (c === 1 ? "Opponent's " : "");
-  switch (e.name) {
-    case "MOVE": {
-      const f = e.from, t = e.to; if (!e.card) return null;
-      if (t.location === 0) return null;
-      if (f.location === 1 && t.location === 2) return `${nm(e.card)} is added to ${t.controller ? "their" : "your"} hand from the Deck`;
-      if (t.location === 16) return `${who(t.controller)}${nm(e.card)} goes to the GY (from ${LOC[f.location] ?? "?"})`;
-      if (t.location === 32) return `${who(t.controller)}${nm(e.card)} is banished (from ${LOC[f.location] ?? "?"})`;
-      if (t.location === 4 || t.location === 8) return f.location === t.location ? null : `${who(t.controller)}${nm(e.card)} → ${zoneName(t)}`;
-      if (t.location === 128) return `${nm(e.card)} becomes material`;
-      return `${who(t.controller)}${nm(e.card)}: ${LOC[f.location] ?? f.location} → ${LOC[t.location] ?? t.location}`;
+function eventSummary(evs: any[]): string {
+  return evs.map((e) => {
+    if (e.name === "SPSUMMONING") return `${nm(e.code)} Special Summoned`;
+    if (e.name === "SUMMONING") return `${nm(e.code)} Normal Summoned`;
+    if (e.name === "MOVE" && e.card && e.from.location === 1 && e.to.location === 2) return `${nm(e.card)} added to hand`;
+    if (e.name === "MOVE" && e.card && e.to.location === 16) return `${nm(e.card)} to GY`;
+    if (e.name === "MOVE" && e.card && e.to.location === 32) return `${nm(e.card)} banished`;
+    if (e.name === "CHAINING") return `${e.controller ? "Opponent: " : ""}${nm(e.code)} activated`;
+    if (e.name === "NEW_PHASE") return PHASE[e.phase] ?? "";
+    return "";
+  }).filter(Boolean).join("\n");
+}
+
+function renderSteps() {
+  const steps = fullSteps.length ? fullSteps : st.steps;
+  const cur = viewAt ?? steps.length - 1;
+  const items = steps.map((s: any, i: number) => {
+    const ev = eventSummary(s.events);
+    if (i === 0) return `<li class="step ${cur === 0 ? "cur" : ""}"><button type="button" data-step="0" title="${esc(ev)}"><span class="noimg"></span><span><span class="i">Start</span><span class="t">${work.setup.hand.length} card(s) in hand${work.setup.opponent.activate.length ? ", opponent acts first" : ""}</span></span></button></li>`;
+    const l = answerLabel(s);
+    const cls = `${l.pass ? "pass" : ""} ${s.prompt?.opponent ? "opp" : ""} ${i === cur ? "cur" : ""} ${i > cur ? "future" : ""}`;
+    const tip = esc(`Step ${i}: ${l.text}${ev ? `\n${ev}` : ""}`);
+    if (l.pass) return `<li class="step ${cls}"><button type="button" data-step="${i}" title="${tip}" aria-label="Step ${i}: ${esc(l.text)}">${esc(l.text)}</button></li>`;
+    return `<li class="step ${cls}"><button type="button" data-step="${i}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${i}${s.prompt?.opponent ? " · for them" : ""}</span><span class="t">${esc(l.text)}</span></span></button></li>`;
+  });
+  const tail = st.prompt && viewAt == null ? `<li class="step next">Your next step goes here</li>` : st.ended && viewAt == null ? `<li class="step next">Turn over</li>` : "";
+  $("steps").innerHTML = items.join("") + tail;
+  $("stepInfo").innerHTML = `${steps.length - 1} step(s)${viewAt != null ? ` · looking at step ${viewAt}` : ""}<br>Click a step to go back to it`;
+  if (viewAt == null) $("steps").scrollLeft = 1e6;
+}
+
+function renderSide() {
+  const canAdd = !!st && (!work.log.length || viewAt != null || (st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent));
+  $("addHint").textContent = canAdd ? "Not a step" : "When it's your move";
+  const q = ($("q") as HTMLInputElement).value.trim().toLowerCase();
+  const f = (document.querySelector(".filters [aria-pressed=true]") as HTMLElement).dataset.f;
+  const list = $("results");
+  if (q.length < 2) { list.innerHTML = `<li class="note">Type at least 2 letters. The card goes straight into your hand, without a step.</li>`; return; }
+  const out: Row[] = [];
+  for (const r of rows.values()) {
+    if (r[3] & T.TOKEN || r[1] || r[3] & EXTRA_T) continue;
+    const t = r[3] & T.MONSTER ? "m" : r[3] & T.SPELL ? "s" : "t";
+    if (f !== "all" && f !== t) continue;
+    if (r[9].toLowerCase().includes(q) || String(r[0]) === q) out.push(r);
+  }
+  out.sort((a, b) => Number(!a[9].toLowerCase().startsWith(q)) - Number(!b[9].toLowerCase().startsWith(q)) || a[9].length - b[9].length);
+  const P = st?.board.players[0];
+  const inPlay = (c: number) => (P ? [...P.hand, ...P.monsters, ...P.spells, ...P.grave, ...P.banished].filter((x: any) => x && x.code === c).length : 0);
+  list.innerHTML = out.slice(0, 40).map((r) => {
+    const lim = limitOf(r[0]), used = inPlay(r[0]), full = used >= lim;
+    return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used ? ` · ${used} in play` : ""}</div></div>
+      <button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? `${esc(banlistName)} allows ${lim}` : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button></li>`;
+  }).join("") || `<li class="note">No Main Deck card matches “${esc(q)}”.</li>`;
+}
+
+function renderTop() {
+  $("fmtName").textContent = banlistName || "No banlist";
+  const s = work.setup;
+  $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : s.extra.cards.length}`;
+  $("seed").textContent = String(s.seed);
+  ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
+  $("combosBtn").textContent = `My combos (${combos.length})`;
+}
+
+function render() {
+  renderTop();
+  if (!st) { $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
+  computeTargets();
+  renderOpp(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide();
+  if (!document.body.classList.contains("busy")) busy(null);
+}
+
+// ---------- card menu ----------
+const menu = $("menu");
+function cardAt(k: string): any {
+  const [, loc, sq] = k.split(".").map(Number), P = st.board.players[0];
+  return loc === 4 ? P.monsters[sq] : loc === 8 ? P.spells[sq] : loc === 2 ? P.hand.find((c: any) => c.sequence === sq) : null;
+}
+const menuItems = (os: Offer[]) => os.map((o) => `<button type="button" role="menuitem" class="legal" data-answer='${esc(JSON.stringify(o.answer))}'><b>${esc(o.label)}</b>${o.detail ? `<span>${esc(o.detail)}</span>` : ""}</button>`).join("");
+const cardText = (c: number) => (texts[c]?.[0] ? `<div class="text">${esc(texts[c][0])}</div>` : "");
+function openMenu(html: string, x: number, y: number, from: HTMLElement) {
+  menu.innerHTML = html; menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
+  (menu as any)._from = from;
+  (menu.querySelector("[role=menuitem]") as HTMLElement | null)?.focus();
+}
+function closeMenu() { if (!menu.hidden) { menu.hidden = true; (menu as any)._from?.focus?.(); } }
+function cardMenu(el: HTMLElement, x: number, y: number) {
+  if (el.dataset.card) {
+    const k = el.dataset.card, c = cardAt(k); if (!c) return;
+    const os = offersAt(k);
+    const [, loc, sq] = k.split(".").map(Number);
+    const where = loc === 2 ? "Your hand" : zoneName({ controller: 0, location: loc, sequence: sq });
+    const removable = loc === 2 && addedCodes().includes(c.code);
+    const idle = st.prompt?.kind === "SELECT_IDLECMD";
+    openMenu(`<div class="mh">${img(c.code, 44, 64)}<div><b>${esc(nm(c.code))}</b><small>${esc(where)}</small></div></div>
+      <div class="grp">${os.length ? "You can do this now" : idle ? "No action for this card right now" : "Answer the engine's question first"}</div>${menuItems(os)}
+      ${removable ? `<div class="grp">Hand</div><button type="button" role="menuitem" data-unadd="${c.code}"><b>Take it out of your hand</b><span>Removes a copy you added from the search</span></button>` : ""}${cardText(c.code)}`, x, y, el);
+  } else if (el.dataset.pile) {
+    const loc = +el.dataset.pile, P = st.board.players[0];
+    const label = ({ 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" } as Record<number, string>)[loc];
+    const byCard = new Map<string, Offer[]>();
+    for (const o of offersIn(loc)) byCard.set(key(o.card), [...(byCard.get(key(o.card)) ?? []), o]);
+    const groups = [...byCard.values()].map((g) => `<div class="grp">${esc(nm(g[0].card.code))}</div>${menuItems(g)}`).join("");
+    const cards: any[] = loc === 16 ? P.grave : loc === 32 ? P.banished : [];
+    const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
+    const listed = cards.length ? `<div class="grp">All ${cards.length}</div><div class="text">${cards.map((c) => esc(nm(c.code))).join("\n")}</div>` : "";
+    openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)</small></div></div>${groups || `<div class="grp">No action from here right now</div>`}${listed}`, x, y, el);
+  }
+}
+document.addEventListener("contextmenu", (e) => {
+  const el = (e.target as HTMLElement).closest("[data-card],[data-pile]") as HTMLElement | null;
+  if (!el || !st) return;
+  e.preventDefault();
+  cardMenu(el, e.clientX, e.clientY);
+});
+menu.addEventListener("keydown", (e) => {
+  const items = [...menu.querySelectorAll("[role=menuitem]")] as HTMLElement[]; const i = items.indexOf(document.activeElement as HTMLElement);
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+  if (e.key === "Escape") closeMenu();
+});
+
+// ---------- popovers ----------
+const pop = $("pop");
+function openPop(html: string, anchor: HTMLElement, mount?: (el: HTMLElement) => void) {
+  pop.innerHTML = html; pop.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 416))}px`; pop.style.top = `${r.bottom + 6}px`;
+  mount?.(pop);
+  (pop.querySelector("input,select,button") as HTMLElement | null)?.focus();
+}
+function closePop() { pop.hidden = true; }
+
+function fmtPop() {
+  openPop(`<h3>Format</h3><p>Caps the copies in your Deck and the cards you can add. Your steps are replayed with it.</p>
+    <label for="fmtSel">Banlist</label><select id="fmtSel"><option value="">No banlist</option>${banlists.map((b) => `<option ${b.name === banlistName ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+    <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn gold" id="fmtApply">Apply</button></div>`, $("fmtBtn"));
+}
+function deckPop() {
+  const s = work.setup, uni = s.main.mode === "universal";
+  openPop(`<h3>Deck</h3><p>Where searches and draws come from. Your steps are replayed with it.</p>
+    <span class="lbl">Main Deck</span><div class="seg"><button type="button" data-main="universal" aria-pressed="${uni}">Every card</button><button type="button" data-main="list" aria-pressed="${!uni}">My deck list</button></div>
+    ${uni ? `<span class="lbl">Copies of each card (capped by the format)</span><div class="seg">${[1, 2, 3].map((n) => `<button type="button" data-copies="${n}" aria-pressed="${(s.main as any).copies === n}">${n}</button>`).join("")}</div>`
+    : `<label for="ydk">Deck list (.ydk text, or one passcode per line). Its #extra becomes your Extra Deck.</label><textarea id="ydk">${esc((s.main as any).cards.join("\n"))}</textarea>`}
+    <span class="lbl">Extra Deck</span><div class="seg"><button type="button" data-extra="list" aria-pressed="${s.extra.mode === "list"}">My list</button><button type="button" data-extra="all" aria-pressed="${s.extra.mode === "all"}">Every monster (slow)</button></div>
+    ${s.extra.mode === "all" ? `<div class="warn">Every Extra Deck monster (one copy each) makes each step take about 2–3 s.</div>`
+    : `<div id="cbExtra" style="margin-top:8px"></div><ul class="list">${s.extra.cards.map((c, i) => `<li>${img(c, 26, 38)}<span>${esc(nm(c))}</span><button type="button" data-rmextra="${i}" aria-label="Remove ${esc(nm(c))}">✕</button></li>`).join("")}</ul>
+      ${s.extra.cards.length ? "" : `<p class="small muted" style="margin-top:8px">Empty. <button type="button" class="linkish" id="exExtra">Use the example Snake-Eye / Fiendsmith list</button></p>`}`}
+    <span class="lbl">Top of your Deck (first = top card)</span><div id="cbTop"></div>
+    <ul class="list">${s.top.map((c, i) => `<li>${img(c, 26, 38)}<span>${i + 1}. ${esc(nm(c))}</span><button type="button" data-rmtop="${i}" aria-label="Remove ${esc(nm(c))}">✕</button></li>`).join("")}</ul>
+    ${s.top.length ? `<p class="small muted">With cards on top, the Deck is never shuffled.</p>` : ""}
+    <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn gold" id="deckApply">Apply</button></div>`, $("deckBtn"), (el) => {
+    const ex = el.querySelector("#cbExtra") as HTMLElement | null;
+    if (ex) combobox(ex, "Add an Extra Deck monster", (r) => (r[3] & EXTRA_T) !== 0, (c) => { (work.setup.extra as any).cards.push(c); deckPop(); });
+    combobox(el.querySelector("#cbTop") as HTMLElement, "Put a card on top of your Deck", (r) => !(r[3] & EXTRA_T), (c) => { work.setup.top.push(c); deckPop(); });
+  });
+}
+let oppMode: "field" | "activate" = "field";
+function oppPop() {
+  openPop(`<h3>Opponent card</h3><p>A floodgate stays face-up on their field all turn. A pre-turn card (like Dimension Shifter) is activated before your first action. They never do anything else.</p>
+    <span class="lbl">How it applies</span><div class="seg"><button type="button" data-oppmode="field" aria-pressed="${oppMode === "field"}">Face-up on their field</button><button type="button" data-oppmode="activate" aria-pressed="${oppMode === "activate"}">Activated before your turn</button></div>
+    <span class="lbl">Card</span><div id="cbOpp"></div>
+    <div class="row"><button type="button" class="btn" data-close>Cancel</button></div>`, $("addOpp"), (el) => {
+    combobox(el.querySelector("#cbOpp") as HTMLElement, "Search a card name", () => true, (c) => changeSetup((s) => {
+      if (oppMode === "activate") { s.opponent.activate.push(c); return; }
+      const t = typ(c), F = s.opponent.field;
+      if (t & T.MONSTER) { const sq = [0, 1, 2, 3, 4].find((q) => !F.some((p) => p.location === "MZONE" && p.sequence === q)); if (sq != null) F.push({ code: c, location: "MZONE", sequence: sq, position: "ATK" }); }
+      else { const sq = t & T.FIELD ? 5 : [0, 1, 2, 3, 4].find((q) => !F.some((p) => p.location === "SZONE" && p.sequence === q)); if (sq != null) { s.opponent.field = F.filter((p) => !(p.location === "SZONE" && p.sequence === sq)); s.opponent.field.push({ code: c, location: "SZONE", sequence: sq, position: "ATK" }); } }
+    }, `Adding ${nm(c)} and replaying your steps…`));
+  });
+}
+function savePop() {
+  openPop(`<h3>Save as combo</h3><p>Saves your hand, the format, the Deck, the opponent's cards and all ${work.log.length} answers. Open it later to keep going, or go back to any step and try another line.</p>
+    <label for="cname">Name</label><input id="cname" type="text" value="${esc(work.name || `Combo ${combos.length + 1}`)}">
+    <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn gold" id="saveDo">Save combo</button></div>`, $("saveBtn"));
+}
+function combosPop() {
+  openPop(`<h3>My combos</h3><p>Saved in this browser. Opening one replaces what's on the table (save it first to keep it).</p>
+    ${combos.length ? `<ul class="list combos">${[...combos].sort((a, b) => b.updated - a.updated).map((c) => `<li><div><b>${esc(c.name)}</b><span>${c.setup.hand.length} in hand · ${c.log.length} answers · ${new Date(c.updated).toLocaleString()}</span></div><button type="button" class="btn" data-open="${c.id}">Open</button><button type="button" data-delcombo="${c.id}" aria-label="Delete ${esc(c.name)}">✕</button></li>`).join("")}</ul>` : `<p class="muted">No combo yet. Play a few steps, then “Save as combo”.</p>`}
+    <div class="row"><button type="button" class="btn" id="newCombo">Start from an empty hand</button><button type="button" class="btn" data-close>Close</button></div>`, $("combosBtn"));
+}
+
+// ---------- combobox (opponent card, Extra Deck, top of Deck, declare a card) ----------
+function combobox(host: HTMLElement, placeholder: string, filter: (r: Row) => boolean, onPick: (c: number) => void) {
+  const id = `cb${Math.random().toString(36).slice(2, 7)}`;
+  host.classList.add("cb");
+  host.innerHTML = `<label class="sr" for="${id}">${esc(placeholder)}</label><input id="${id}" type="text" autocomplete="off" spellcheck="false" placeholder="${esc(placeholder)}" role="combobox" aria-expanded="false" aria-controls="${id}l"><ul id="${id}l" role="listbox" hidden></ul>`;
+  const input = host.querySelector("input")!, list = host.querySelector("ul")!;
+  let hits: Row[] = [], active = -1;
+  const draw = () => {
+    const open = document.activeElement === input && input.value.trim().length >= 2;
+    list.hidden = !open; input.setAttribute("aria-expanded", String(open));
+    if (open) list.innerHTML = hits.length ? hits.map((r, i) => `<li role="option" aria-selected="${i === active}" class="${i === active ? "is-active" : ""}" data-id="${r[0]}">${img(r[0], 22, 32)}<span>${esc(r[9])}</span><span class="meta">${kindOf(r[0])}</span></li>`).join("") : `<li>No card matches</li>`;
+  };
+  const pick = (c: number) => { input.value = ""; hits = []; draw(); onPick(c); };
+  input.addEventListener("input", () => {
+    const s = input.value.trim().toLowerCase(), out: Row[] = [];
+    if (s.length >= 2) for (const r of rows.values()) { if (!r[1] && !(r[3] & T.TOKEN) && (r[9].toLowerCase().includes(s) || String(r[0]) === s) && filter(r)) { out.push(r); if (out.length > 60) break; } }
+    out.sort((a, b) => Number(!a[9].toLowerCase().startsWith(s)) - Number(!b[9].toLowerCase().startsWith(s)) || a[9].length - b[9].length);
+    hits = out.slice(0, 10); active = -1; draw();
+  });
+  input.addEventListener("focus", draw);
+  input.addEventListener("blur", () => setTimeout(() => { list.hidden = true; }, 100));
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  list.addEventListener("click", (e) => { const li = (e.target as HTMLElement).closest("li[data-id]") as HTMLElement | null; if (li) pick(+li.dataset.id!); });
+  input.addEventListener("keydown", (e) => {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hits.length) { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; draw(); }
+    else if (e.key === "Enter") { e.preventDefault(); const r = hits[Math.max(0, active)]; if (r) pick(r[0]); }
+  });
+}
+
+// ---------- events ----------
+let tt = 0;
+function toast(t: string) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(tt); tt = window.setTimeout(() => el.classList.remove("on"), 1800); }
+
+document.addEventListener("click", async (e) => {
+  const t = e.target as HTMLElement;
+  const b = t.closest("button") as HTMLButtonElement | null;
+  if (!t.closest(".menu") && !b?.matches("[data-card],[data-pile]")) closeMenu();
+  if (!t.closest(".pop") && !t.closest("#fmtBtn,#deckBtn,#addOpp,#saveBtn,#combosBtn")) closePop();
+  if (!b || b.disabled) return;
+  if (b.dataset.answer) { closeMenu(); await answer(JSON.parse(b.dataset.answer)); return; }
+  if (b.dataset.auto) { await answer({ t: "auto" }); return; }
+  if (b.dataset.target) { const z = targets.get(b.dataset.target); if (z) await answer({ t: "places", places: [z] }); return; }
+  if (b.dataset.card || b.dataset.pile) { const r = b.getBoundingClientRect(); cardMenu(b, r.right + 6, r.top); return; }
+  if (b.dataset.pick != null) { const i = +b.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; renderAsk(); return; }
+  if (b.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
+  if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${i}…`); return; }
+  if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
+  if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
+  if (b.dataset.unadd) { closeMenu(); await removeAdded(+b.dataset.unadd); return; }
+  if (b.id === "example") { await changeSetup((s) => { s.hand = [...EXAMPLE_HAND]; if (s.extra.mode === "list" && !s.extra.cards.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c)); }, "Loading the example…"); return; }
+  if (b.closest(".filters")) { document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderSide(); return; }
+  if (b.dataset.rmopp) { const i = +b.dataset.rmopp.slice(1), f = b.dataset.rmopp[0] === "f"; await changeSetup((s) => { (f ? s.opponent.field : s.opponent.activate).splice(i, 1); }); return; }
+  // top bar
+  if (b.id === "fmtBtn") return fmtPop();
+  if (b.id === "deckBtn") return deckPop();
+  if (b.id === "addOpp") return oppPop();
+  if (b.id === "saveBtn") return savePop();
+  if (b.id === "combosBtn") return combosPop();
+  if (b.id === "seedBtn") { await changeSetup((s) => { s.seed = 1 + Math.floor(Math.random() * 99999); }, "New shuffle: replaying your steps…"); return; }
+  if (b.id === "undo") { await undo(); return; }
+  if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
+  // popovers
+  if (b.dataset.close != null) { closePop(); return; }
+  if (b.id === "fmtApply") { banlistName = ($("fmtSel") as HTMLSelectElement).value; await changeSetup(() => {}); return; }
+  if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3 } : { mode: "list", cards: [] }; deckPop(); return; }
+  if (b.dataset.copies) { work.setup.main = { mode: "universal", copies: +b.dataset.copies as 1 | 2 | 3 }; deckPop(); return; }
+  if (b.dataset.extra) { work.setup.extra = b.dataset.extra === "all" ? { mode: "all" } : { mode: "list", cards: [] }; deckPop(); return; }
+  if (b.dataset.rmextra) { (work.setup.extra as any).cards.splice(+b.dataset.rmextra, 1); deckPop(); return; }
+  if (b.dataset.rmtop) { work.setup.top.splice(+b.dataset.rmtop, 1); deckPop(); return; }
+  if (b.id === "exExtra") { work.setup.extra = { mode: "list", cards: EXAMPLE_EXTRA.filter((c) => rows.has(c)) }; deckPop(); return; }
+  if (b.id === "deckApply") {
+    const ydk = document.getElementById("ydk") as HTMLTextAreaElement | null;
+    if (ydk) {
+      let sec = "main"; const main: number[] = [], extra: number[] = [];
+      for (const raw of ydk.value.split(/\r?\n/)) {
+        const l = raw.trim(); if (!l) continue;
+        if (l.startsWith("#extra")) sec = "extra"; else if (l.startsWith("!side")) sec = "side"; else if (l.startsWith("#main")) sec = "main";
+        else if (/^\d+$/.test(l) && rows.has(+l) && sec !== "side") (typ(+l) & EXTRA_T ? extra : main).push(+l);
+      }
+      work.setup.main = { mode: "list", cards: main };
+      if (extra.length) work.setup.extra = { mode: "list", cards: extra };
     }
-    case "SUMMONING": return `${who(e.controller)}${nm(e.code)} is Normal Summoned`;
-    case "SPSUMMONING": return `${who(e.controller)}${nm(e.code)} is Special Summoned`;
-    case "FLIPSUMMONING": return `${nm(e.code)} is Flip Summoned`;
-    case "SET": return null;
-    case "CHAINING": { const d = desc(e.description); return `${who(e.controller)}${nm(e.code)} activates (Chain Link ${e.chain_size})${d ? `: ${d}` : ""}`; }
-    case "CHAIN_SOLVED": return `Chain Link ${e.chain_size} resolves`;
-    case "CHAIN_NEGATED": return `Chain Link ${e.chain_size} is negated`;
-    case "CHAIN_DISABLED": return `Chain Link ${e.chain_size}: effect negated`;
-    case "NEW_PHASE": return PHASE[e.phase] ?? null;
-    case "DRAW": return `${e.player ? "They draw" : "You draw"} ${e.drawn.map((d: any) => (d.code ? nm(d.code) : "a card")).join(", ")}`;
-    case "DAMAGE": return `${e.player ? "They take" : "You take"} ${e.amount} damage`;
-    case "RECOVER": return `${e.player ? "They gain" : "You gain"} ${e.amount} LP`;
-    case "PAY_LPCOST": return `${e.player ? "They pay" : "You pay"} ${e.amount} LP`;
-    case "TOSS_COIN": return `Coin: ${e.results?.map((r: number) => (r ? "heads" : "tails")).join(", ")}`;
-    case "TOSS_DICE": return `Die: ${e.results?.join(", ")}`;
-    case "SHUFFLE_DECK": return null;
-    case "CONFIRM_CARDS": return null;
-    case "WIN": return "The duel ended";
-    default: return null;
+    await changeSetup(() => {}); return;
   }
-}
-
-function renderLog(): string {
-  return st.steps.map((s: any, i: number) => {
-    const evs = s.events.map(eventLine).filter(Boolean) as string[];
-    const head = i === 0 ? `<p class="ans muted">Turn start${cur!.setup.opponent.activate.length ? " (opponent's pre-turn cards)" : ""}</p>` : `<p class="ans ${s.prompt?.opponent ? "opp-t" : ""}">${esc(answerLabel(s))}</p>`;
-    return `<li class="${i === st.steps.length - 1 ? "cur" : ""}"><span class="n">${i}</span><div>${head}${evs.map((t) => `<p class="ev">${esc(t)}</p>`).join("")}
-      ${i > 0 ? `<button type="button" class="linkish" data-fork="${i - 1}">Try something else here</button>` : ""}</div></li>`;
-  }).join("") + (st.prompt ? `<li class="now"><span class="n">${st.steps.length}</span><p>Waiting for your choice…</p></li>` : st.ended ? `<li class="now"><span class="n">·</span><p>Turn over.</p></li>` : "");
-}
-
-$("v-play").addEventListener("click", async (e) => {
-  const t = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null; if (!t || !st) return;
-  const p: Prompt | null = st.prompt;
-  if (t.dataset.answer) { await answer(JSON.parse(t.dataset.answer)); return; }
-  if (t.dataset.auto) { await answer({ t: "auto" }); return; }
-  if (t.dataset.fork != null) { await startLine(cur, +t.dataset.fork); return; }
-  if (t.dataset.target && p && (p.kind === "SELECT_PLACE" || p.kind === "SELECT_DISFIELD")) {
-    const z = curTargets.get(t.dataset.target); if (!z) return;
-    placeSel.push(z);
-    if (placeSel.length >= (p.msg.count ?? 1)) await answer({ t: "places", places: placeSel });
-    else renderPlay();
-    return;
+  if (b.dataset.oppmode) { oppMode = b.dataset.oppmode as any; oppPop(); return; }
+  if (b.id === "saveDo") {
+    const name = ($("cname") as HTMLInputElement).value.trim() || `Combo ${combos.length + 1}`;
+    const existing = combos.find((c) => c.name === name);
+    const copy: Combo = { ...structuredClone(work), id: existing?.id ?? Math.random().toString(36).slice(2, 9), name, updated: Date.now() };
+    combos = existing ? combos.map((c) => (c.id === copy.id ? copy : c)) : [...combos, copy];
+    work.name = name; save(); closePop(); renderTop(); toast(existing ? "Combo updated" : "Combo saved"); return;
   }
-  if (t.dataset.pick != null) { const i = +t.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; const f = (document.getElementById("cf") as HTMLInputElement | null)?.value; renderPlay(); if (f != null) { const el = document.getElementById("cf") as HTMLInputElement | null; if (el) el.value = f; } return; }
-  if (t.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
-  if (t.dataset.card && p?.kind === "SELECT_IDLECMD") { selected = selected === t.dataset.card ? null : t.dataset.card; renderPlay(); return; }
-  if (t.dataset.pile) {
-    const [pl, what] = t.dataset.pile.split(".");
-    const list: any[] = what === "grave" || what === "banished" ? st.board.players[+pl][what] : [];
-    const d = $("drawer");
-    d.innerHTML = list.length ? `<div class="drawer"><div class="line"><b>${+pl ? "Their" : "Your"} ${what === "grave" ? "GY" : "banished cards"} (${list.length})</b><button type="button" class="icon-btn" data-close="1" aria-label="Close">✕</button></div><ul class="cards-list">${list.map((c) => `<li title="${esc(nm(c.code))}">${img(c.code)}<span class="cap">${esc(nm(c.code))}</span></li>`).join("")}</ul></div>`
-      : `<div class="drawer small muted">${what === "deck" ? `${+pl ? "Their" : "Your"} Deck: ${st.board.players[+pl].deck.toLocaleString()} cards, face-down.` : what === "extra" ? `Extra Deck: ${st.board.players[+pl].extra.toLocaleString()} cards. Summons the engine offers now are listed under “Extra Deck summons”.` : "Empty."}</div>`;
-    return;
-  }
-  if (t.dataset.close) { $("drawer").innerHTML = ""; return; }
+  if (b.dataset.open) { const c = combos.find((x) => x.id === b.dataset.open); if (c) { work = { ...structuredClone(c), id: "work" }; viewAt = null; closePop(); await rebuild(`Opening ${c.name}…`); } return; }
+  if (b.dataset.delcombo) { const c = combos.find((x) => x.id === b.dataset.delcombo); if (c && confirm(`Delete “${c.name}”? This can't be undone.`)) { combos = combos.filter((x) => x !== c); save(); combosPop(); renderTop(); } return; }
+  if (b.id === "newCombo") { work = { id: "work", name: "", setup: { ...newSetup(), extra: work.setup.extra, main: work.setup.main }, log: [], updated: Date.now() }; viewAt = null; closePop(); await rebuild("Starting from an empty hand…"); return; }
 });
-$("v-play").addEventListener("input", (e) => {
+document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
-  if (t.id === "cf") { const v = t.value, pos = t.selectionStart; renderPlay(); const el = document.getElementById("cf") as HTMLInputElement; el.value = v; el.focus(); el.setSelectionRange(pos, pos); }
+  if (t.id === "q") renderSide();
+  if (t.id === "cf") { const v = t.value, pos = t.selectionStart; renderAsk(); const el = document.getElementById("cf") as HTMLInputElement; el.value = v; el.focus(); el.setSelectionRange(pos, pos); }
 });
-// ANNOUNCE_CARD combobox is mounted after render
-new MutationObserver(() => { const h = document.getElementById("cbAnnounce"); if (h && !h.childElementCount) combobox(h, "Search a card name", notToken, (c) => answer({ t: "card", code: c })); }).observe($("v-play"), { childList: true, subtree: true });
-
-$("undo").addEventListener("click", async () => {
-  if (!cur || !cur.log.length) return;
-  cur.log = cur.log.slice(0, -1); save(); await replayLine(cur);
-});
-
-// ---------- lines ----------
-let cmpA: string | null = null, cmpB: string | null = null;
-function renderLines() {
-  const host = $("v-lines");
-  if (!lines.length) { host.innerHTML = `<div class="setup"><p class="notice">No lines yet. <a href="#setup">Set up a turn</a> and start it.</p></div>`; return; }
-  const kids = (id: string | null): Line[] => lines.filter((l) => l.parent === id);
-  const node = (l: Line): string => `<li><div class="node ${cur?.id === l.id ? "cur" : ""}" data-open="${l.id}" role="button" tabindex="0">
-      <span class="t">${esc(l.name)}${l.forkAt != null ? ` <span class="muted small">· from step ${l.forkAt + 1}</span>` : ""}</span>
-      <span class="s">${l.summary ? `${l.summary.steps} steps${l.summary.ended ? ", turn ended" : ", in progress"} · ${l.summary.monsters.length} monster(s), ${l.summary.spells.length} S/T, ${l.summary.hand.length} in hand` : "Not played yet"}</span>
-      <span class="cmp"><label><input type="radio" name="ca" data-ca="${l.id}" ${cmpA === l.id ? "checked" : ""}>A</label><label><input type="radio" name="cb" data-cb="${l.id}" ${cmpB === l.id ? "checked" : ""}>B</label><button type="button" class="icon-btn" data-del="${l.id}" aria-label="Delete ${esc(l.name)}">✕</button></span></div>
-      ${kids(l.id).length ? `<ul>${kids(l.id).map(node).join("")}</ul>` : ""}</li>`;
-  const roots = lines.filter((l) => !l.parent || !lines.some((x) => x.id === l.parent));
-  const A = lines.find((l) => l.id === cmpA)?.summary, B = lines.find((l) => l.id === cmpB)?.summary;
-  const figs = (ids: number[], other: number[]) => ids.length ? `<div class="figs">${ids.map((c) => `<figure class="${other.includes(c) ? "" : "only"}">${img(c)}<figcaption>${esc(nm(c))}</figcaption></figure>`).join("")}</div>` : `<span class="muted small">None</span>`;
-  const row = (t: string, k: keyof Summary) => `<div class="crow"><b>${t}</b><div>${figs((A as any)[k], (B as any)[k])}</div><div>${figs((B as any)[k], (A as any)[k])}</div></div>`;
-  host.innerHTML = `<div class="linesv"><section><div class="block-head"><h2>Lines</h2><span class="small muted">Saved in this browser</span></div>
-    <ul class="tree">${roots.map(node).join("")}</ul>
-    <p class="small muted" style="margin-top:10px">Click a line to open it. Pick A and B to compare their boards. New lines come from “Try something else here” in the Play log.</p></section>
-    <section><div class="block-head"><h2>Compare</h2></div>
-    ${A && B ? `<div class="panel"><div class="panel-body"><div class="crow"><span></span><b>A: ${esc(lines.find((l) => l.id === cmpA)!.name)}</b><b>B: ${esc(lines.find((l) => l.id === cmpB)!.name)}</b></div>
-      ${row("Monsters", "monsters")}${row("Spells & Traps", "spells")}${row("Hand", "hand")}${row("GY", "grave")}${row("Banished", "banished")}
-      <p class="small muted" style="margin-top:8px">Blue outline: only on that line. Boards are the latest state of each line${A.ended && B.ended ? "" : " (a line still in progress is not an end board)"}.</p></div></div>`
-    : `<p class="notice">Pick a line as A and another as B.</p>`}</section></div>`;
-}
-$("v-lines").addEventListener("click", async (e) => {
-  const el = e.target as HTMLElement;
-  const del = el.closest("[data-del]") as HTMLElement | null;
-  if (del) { const id = del.dataset.del!; if (confirm("Delete this line? Lines that branch from it stay.")) { lines = lines.filter((l) => l.id !== id); if (cur?.id === id) { cur = null; st = null; } save(); renderLines(); } return; }
-  if (el.closest("input, label")) return;
-  const open = el.closest("[data-open]") as HTMLElement | null;
-  if (open) { const l = lines.find((x) => x.id === open.dataset.open); if (l) { cur = l; st = null; save(); go("play"); await replayLine(l); } }
-});
-$("v-lines").addEventListener("change", (e) => {
-  const t = e.target as HTMLInputElement;
-  if (t.dataset.ca) cmpA = t.dataset.ca; if (t.dataset.cb) cmpB = t.dataset.cb; renderLines();
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closePop(); closeMenu(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
 });
 
 // ---------- boot ----------
@@ -682,11 +668,9 @@ $("v-lines").addEventListener("change", (e) => {
   const [r, t, bl] = await Promise.all([fetch("data/cards.json").then((x) => x.json()), fetch("data/texts.json").then((x) => x.json()), fetch("data/banlists.json").then((x) => (x.ok ? x.json() : [])).catch(() => [])]);
   rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl;
   load();
-  EXAMPLE.extra = { mode: "list", cards: (EXAMPLE.extra as any).cards.filter((c: number) => rows.has(c)) };
-  if (!banlists.some((b) => b.name === banlistName)) banlistName = banlists[0]?.name ?? "";
-  busy(null);
-  const v = location.hash.slice(1);
-  view = v === "play" || v === "lines" ? v : "setup";
+  if (banlistName && !banlists.some((b) => b.name === banlistName)) banlistName = banlists[0]?.name ?? "";
+  const s = work.setup;
+  if (s.extra.mode === "list" && !s.extra.cards.length && !work.log.length && !s.hand.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c));
   render();
-  if (cur && view === "play") await replayLine(cur);
+  await rebuild("Building the duel…");
 })();

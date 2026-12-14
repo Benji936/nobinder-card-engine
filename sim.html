@@ -6,24 +6,58 @@
 <title>Combo simulator (POC)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@87.5,600..800&family=Manrope:wght@400..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/src/sim/sim.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="./sim.html">NoBinder <span>Combo simulator</span></a>
-  <nav class="steps-nav" aria-label="Simulator screens" id="nav">
-    <a href="#setup" data-view="setup">Setup</a><a href="#play" data-view="play">Play</a><a href="#lines" data-view="lines">Lines</a>
-  </nav>
-  <span class="spacer"></span>
-  <p class="line-name" id="lineName"></p>
-  <button type="button" class="btn" id="undo" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3L2 6l3 3M2 6h7a4 4 0 010 8H6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Undo</button>
-</header>
+<div class="app">
+  <header class="top">
+    <div class="brand">NoBinder <span>Combo simulator</span></div>
+    <button type="button" class="chip" id="fmtBtn" aria-haspopup="dialog"><span class="k">Format</span><b id="fmtName">…</b></button>
+    <button type="button" class="chip" id="deckBtn" aria-haspopup="dialog"><span class="k">Deck</span><b id="deckName">…</b></button>
+    <button type="button" class="chip" id="seedBtn" title="New shuffle: replays your steps on a new seed"><span class="k">Seed</span><b id="seed">1</b>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/></svg></button>
+    <span class="spacer"></span>
+    <span class="status" id="status" role="status"></span>
+    <button type="button" class="btn" id="undo" title="Ctrl+Z"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4 2 7l3 3M2 7h8a4 4 0 0 1 0 8H8"/></svg>Undo</button>
+    <button type="button" class="btn" id="restart">Restart turn</button>
+    <button type="button" class="btn" id="combosBtn" aria-haspopup="dialog">My combos</button>
+    <button type="button" class="btn gold" id="saveBtn" aria-haspopup="dialog">Save as combo</button>
+  </header>
 
-<section class="views" id="v-setup" aria-label="Setup"></section>
-<section class="views" id="v-play" aria-label="Play"></section>
-<section class="views" id="v-lines" aria-label="Lines"></section>
-<p class="busy" id="busy" role="status" hidden></p>
+  <main class="table" aria-label="Your field">
+    <div class="opp" id="opp" aria-label="Opponent"></div>
+    <div class="mat" id="mat"></div>
+    <section class="ask" id="ask" aria-live="polite"></section>
+    <div class="handwrap">
+      <p class="handlbl" id="handLbl"></p>
+      <ul class="hand" id="hand" aria-label="Your hand"></ul>
+    </div>
+  </main>
+
+  <aside class="side" aria-label="Add cards to your hand">
+    <div class="head"><h2>Add to hand</h2><span id="addHint">Not a step</span></div>
+    <div class="search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3 3"/></svg>
+      <label class="sr" for="q">Search a card</label>
+      <input id="q" type="search" placeholder="Search a card name" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="filters" role="group" aria-label="Filter">
+      <button type="button" aria-pressed="true" data-f="all">All</button><button type="button" aria-pressed="false" data-f="m">Monsters</button><button type="button" aria-pressed="false" data-f="s">Spells</button><button type="button" aria-pressed="false" data-f="t">Traps</button>
+    </div>
+    <ul class="results" id="results"></ul>
+    <div class="foot" id="sideFoot">Copies follow the format. The Deck keeps its own copies.</div>
+  </aside>
+
+  <section class="hist" aria-label="Steps">
+    <div class="meta"><b>Steps</b><span id="stepInfo"></span></div>
+    <ol class="steps" id="steps"></ol>
+  </section>
+</div>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="pop" id="pop" role="dialog" hidden></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script type="module" src="/src/sim/main.ts"></script>
 </body>

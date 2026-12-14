@@ -34,6 +34,13 @@ export interface SimSetup {
   top: number[];
 }
 
+/**
+ * One answer in the log. `adds`: cards put into your hand right after this answer, before the engine goes on, so
+ * the next prompt already offers them. They are not steps (the step strip hides them) but live in the log, so undo,
+ * branches and saved combos replay them. (An invalid answer only gets RETRY: the core never rebuilds a prompt.)
+ */
+export interface LogEntry { answer: Answer; sig: string; adds?: number[] }
+
 export interface CardRef { code: number; controller: number; location: number; sequence: number; position?: number; description?: number }
 
 /** A prompt as the UI sees it: the raw engine message plus the context the engine gave around it. */
@@ -122,7 +129,7 @@ export class SimSession {
   private hint: number | null = null;
   private chain: number[] = [];
   private source: number | null = null;
-  private log: { answer: Answer; sig: string }[] = [];
+  private log: LogEntry[] = [];
   private turns = 0;
 
   constructor(env: EngineEnv, setup: SimSetup) {
@@ -243,18 +250,19 @@ export class SimSession {
   }
 
   /** Answer the current prompt. Returns false (and keeps the prompt, flagged retry) if the engine refused it. */
-  answer(a: Answer): boolean {
+  answer(a: Answer, adds?: number[]): boolean {
     if (!this.prompt) throw new Error("no prompt to answer");
     const p = this.prompt;
     const sig = promptSignature(p);
     this.duel.respond(a.t === "auto" ? defaultResponse(p.msg) : toResponse(p, a));
+    for (const c of adds ?? []) this.duel.add(c, LOC.HAND, 0);
     this.hint = null;
     if (p.msg.type === M.SELECT_IDLECMD && a.t === "idle") {
       const list = { summon: p.msg.summons, spsummon: p.msg.special_summons, activate: p.msg.activates } as any;
       this.source = list[a.action]?.[a.index ?? 0]?.code ?? null;
     }
     this.steps.push({ answer: a, prompt: { ...p, retry: undefined }, events: [] });
-    this.log.push({ answer: a, sig });
+    this.log.push(adds?.length ? { answer: a, sig, adds: [...adds] } : { answer: a, sig });
     this.advance();
     if (this.prompt?.retry && promptSignature(this.prompt) === sig && this.steps.at(-1)!.events.length === 0) {
       // the engine refused: drop the step, keep the prompt
@@ -265,16 +273,16 @@ export class SimSession {
   }
 
   /** Replay a log on this (fresh) session. Stops at the first prompt that differs from the recorded one. */
-  replay(log: { answer: Answer; sig: string }[]) {
+  replay(log: LogEntry[]) {
     for (let i = 0; i < log.length; i++) {
       if (!this.prompt) { this.diverged = { at: i, expected: log[i].sig, got: "duel ended" }; return; }
       const got = promptSignature(this.prompt);
       if (got !== log[i].sig) { this.diverged = { at: i, expected: log[i].sig, got }; return; }
-      this.answer(log[i].answer);
+      this.answer(log[i].answer, log[i].adds);
     }
   }
 
-  getLog() { return this.log.map((l) => ({ ...l })); }
+  getLog(): LogEntry[] { return this.log.map((l) => ({ ...l })); }
 
   /** Board for both players: every zone the UI draws. */
   board() {
