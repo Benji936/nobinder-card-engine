@@ -75,6 +75,8 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 /* the engine's question */
 .ask { margin: 0 20px; padding: 10px 12px; border-radius: var(--r-m); background: var(--panel); border: 1px solid var(--line-2); max-height: 44vh; overflow: auto; }
 .ask.need { border-color: var(--gold); }
+/* card lists (materials, targets, searches) float over the field: in the grid row they pushed the hand out of view */
+.ask.big { position: absolute; z-index: 10; left: 20px; right: 20px; top: 62px; max-height: calc(100% - 62px - 190px); box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
 .ask.opp-q { border-color: var(--opp); }
 .ask .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ask .row > img { width: 34px; height: 50px; border-radius: 3px; }

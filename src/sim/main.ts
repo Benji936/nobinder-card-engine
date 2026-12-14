@@ -120,6 +120,9 @@ async function rebuild(note = "Rebuilding the duel…") {
 }
 
 async function answer(a: Answer) {
+  const p: Prompt | null = st?.prompt;
+  // cancelling a summon/activation before it starts leaves nothing to keep: drop the whole action
+  if (viewAt == null && p?.kind === "SELECT_UNSELECT_CARD" && a.t === "index" && a.index == null && !p.msg.can_finish) { await undo(); return; }
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; } // acting from an earlier step drops the later ones
   busy("The engine is working…");
   const r = await call({ op: "answer", answer: a });
@@ -154,9 +157,10 @@ const addedCodes = () => [...work.setup.hand, ...work.log.flatMap((l) => l.adds 
 
 async function undo() {
   const base = viewAt ?? work.log.length;
-  if (!base) return;
-  const log = work.log.slice(0, base - 1);
-  const dropped = work.log[base - 1].adds ?? [];
+  const g = groups(fullSteps).filter((x) => x.start <= base).at(-1);
+  if (!g || g.start === 0) return;
+  const log = work.log.slice(0, g.start - 1); // step i is log entry i - 1
+  const dropped = work.log.slice(g.start - 1, base).flatMap((l) => l.adds ?? []);
   // cards you added stay in your hand: they move to the answer before
   if (dropped.length) { const prev = log.at(-1); if (prev) prev.adds = [...(prev.adds ?? []), ...dropped]; else work.setup.hand.push(...dropped); }
   work.log = log; viewAt = null;
@@ -241,7 +245,7 @@ function renderAsk() {
   const chainCards = st.board.chain ?? [];
   const chain = chainCards.length ? `<div class="chain">Chain: ${chainCards.map((c: any, i: number) => `<span class="${c.controller ? "opp" : ""}">${i + 1}. ${esc(nm(c.code))}</span>`).join("")}</div>` : "";
   el.className = "ask" + (p && p.kind !== "SELECT_IDLECMD" ? (p.opponent ? " opp-q" : " need") : "");
-  const viewing = viewAt != null ? `<div class="row" style="margin-bottom:8px"><p class="q"><b>You're looking at step ${viewAt}.</b><small>Act here to try something else: the ${work.log.length - viewAt} step(s) after it are dropped (save the combo first to keep them).</small></p><button type="button" class="btn" id="latest">Back to the latest step</button></div>` : "";
+  const viewing = viewAt != null ? `<div class="row" style="margin-bottom:8px"><p class="q"><b>You're looking at step ${groupOf(groups(fullSteps), viewAt)}.</b><small>Act here to try something else: the steps after it are dropped (save the combo first to keep them).</small></p><button type="button" class="btn" id="latest">Back to the latest step</button></div>` : "";
   if (!p) { el.innerHTML = viewing + `<div class="row"><p class="q"><b>${st.ended ? "Your turn is over." : "No question."}</b><small>${st.ended ? "This is your end board. Save it as a combo, or click a step below to try another line." : ""}</small></p></div>${err}`; return; }
   const who = p.opponent ? `<div class="who opp">Your opponent's choice (you answer for them)</div>` : "";
   const src = p.source ? img(p.source, 34, 50) : "";
@@ -325,6 +329,7 @@ function renderAsk() {
       html = bar(p.kind, "No panel for this question yet.", auto);
   }
   el.innerHTML = viewing + who + html + chain + err;
+  el.classList.toggle("big", !!el.querySelector(".cgrid, .acts"));
   const h = document.getElementById("cbAnnounce");
   if (h) combobox(h, "Search a card name", () => true, (c) => answer({ t: "card", code: c }));
 }
@@ -385,21 +390,39 @@ function eventSummary(evs: any[]): string {
   }).filter(Boolean).join("\n");
 }
 
+/**
+ * A step is one game action: a summon, an activation, a chain response, a trigger used, ending the turn. The answers
+ * that only finish it (zone, position, cards chosen, passes) fold into it. Indices are engine step indices.
+ */
+function groups(steps: any[]): { start: number; end: number }[] {
+  const out = [{ start: 0, end: 0 }];
+  steps.forEach((s: any, i: number) => {
+    if (!i) return;
+    const a = s.answer, k = s.prompt?.kind;
+    const game = !s.prompt?.opponent && (a.t === "idle" || (k === "SELECT_CHAIN" && a.index != null) || (k === "SELECT_EFFECTYN" && a.yes));
+    if (game) out.push({ start: i, end: i }); else out[out.length - 1].end = i;
+  });
+  return out;
+}
+const groupOf = (gs: { start: number; end: number }[], i: number) => gs.findIndex((g) => g.start <= i && i <= g.end);
+
 function renderSteps() {
   const steps = fullSteps.length ? fullSteps : st.steps;
-  const cur = viewAt ?? steps.length - 1;
-  const items = steps.map((s: any, i: number) => {
-    const ev = eventSummary(s.events);
-    if (i === 0) return `<li class="step ${cur === 0 ? "cur" : ""}"><button type="button" data-step="0" title="${esc(ev)}"><span class="noimg"></span><span><span class="i">Start</span><span class="t">${work.setup.hand.length} card(s) in hand${work.setup.opponent.activate.length ? ", opponent acts first" : ""}</span></span></button></li>`;
-    const l = answerLabel(s);
-    const cls = `${l.pass ? "pass" : ""} ${s.prompt?.opponent ? "opp" : ""} ${i === cur ? "cur" : ""} ${i > cur ? "future" : ""}`;
-    const tip = esc(`Step ${i}: ${l.text}${ev ? `\n${ev}` : ""}`);
-    if (l.pass) return `<li class="step ${cls}"><button type="button" data-step="${i}" title="${tip}" aria-label="Step ${i}: ${esc(l.text)}">${esc(l.text)}</button></li>`;
-    return `<li class="step ${cls}"><button type="button" data-step="${i}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${i}${s.prompt?.opponent ? " · for them" : ""}</span><span class="t">${esc(l.text)}</span></span></button></li>`;
+  const gs = groups(steps);
+  const cur = groupOf(gs, viewAt ?? steps.length - 1);
+  const items = gs.map((g, n) => {
+    const sub = steps.slice(g.start, g.end + 1);
+    const ev = sub.map((s: any) => eventSummary(s.events)).filter(Boolean).join("\n");
+    const cls = `${n === cur ? "cur" : ""} ${n > cur ? "future" : ""}`;
+    if (n === 0) return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${esc(ev)}"><span class="noimg"></span><span><span class="i">Start</span><span class="t">${work.setup.hand.length} card(s) in hand${work.setup.opponent.activate.length ? ", opponent acts first" : ""}</span></span></button></li>`;
+    const l = answerLabel(steps[g.start]);
+    const details = sub.slice(1).map((s: any) => answerLabel(s).text).join(", ");
+    const tip = esc(`Step ${n}: ${l.text}${details ? `\n(${details})` : ""}${ev ? `\n${ev}` : ""}`);
+    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span></span></button></li>`;
   });
   const tail = st.prompt && viewAt == null ? `<li class="step next">Your next step goes here</li>` : st.ended && viewAt == null ? `<li class="step next">Turn over</li>` : "";
   $("steps").innerHTML = items.join("") + tail;
-  $("stepInfo").innerHTML = `${steps.length - 1} step(s)${viewAt != null ? ` · looking at step ${viewAt}` : ""}<br>Click a step to go back to it`;
+  $("stepInfo").innerHTML = `${gs.length - 1} step(s)${viewAt != null ? ` · looking at step ${cur}` : ""}<br>Click a step to go back to it`;
   if (viewAt == null) $("steps").scrollLeft = 1e6;
 }
 
@@ -477,11 +500,11 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
     const label = ({ 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" } as Record<number, string>)[loc];
     const byCard = new Map<string, Offer[]>();
     for (const o of offersIn(loc)) byCard.set(key(o.card), [...(byCard.get(key(o.card)) ?? []), o]);
-    const groups = [...byCard.values()].map((g) => `<div class="grp">${esc(nm(g[0].card.code))}</div>${menuItems(g)}`).join("");
+    const byGroup = [...byCard.values()].map((g) => `<div class="grp">${esc(nm(g[0].card.code))}</div>${menuItems(g)}`).join("");
     const cards: any[] = loc === 16 ? P.grave : loc === 32 ? P.banished : [];
     const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
     const listed = cards.length ? `<div class="grp">All ${cards.length}</div><div class="text">${cards.map((c) => esc(nm(c.code))).join("\n")}</div>` : "";
-    openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)</small></div></div>${groups || `<div class="grp">No action from here right now</div>`}${listed}`, x, y, el);
+    openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)${loc === 64 ? (work.setup.extra.mode === "list" ? " · only the cards in your Extra Deck list (change it in Deck)" : " · every Extra Deck monster") : ""}</small></div></div>${byGroup || `<div class="grp">No action from here right now</div>`}${listed}`, x, y, el);
   }
 }
 document.addEventListener("contextmenu", (e) => {
@@ -601,7 +624,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.card || b.dataset.pile) { const r = b.getBoundingClientRect(); cardMenu(b, r.right + 6, r.top); return; }
   if (b.dataset.pick != null) { const i = +b.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; renderAsk(); return; }
   if (b.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
-  if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${i}…`); return; }
+  if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
   if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
   if (b.dataset.unadd) { closeMenu(); await removeAdded(+b.dataset.unadd); return; }
