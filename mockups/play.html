@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="play.css">
 </head>
 <body>
-<p class="mock-note">Mockup: static page, fake data, no engine. Click a gold card, an action, or a glowing zone. <a href="index.html">All mockups</a></p>
+<p class="mock-note">Mockup: static page, fake data, no engine. Click a gold card, an action, a glowing zone, or "Try something else here" in the log. <a href="index.html">All mockups</a></p>
 <header class="top">
   <a class="brand" href="index.html">NoBinder <span>Combo simulator</span></a>
   <nav class="steps-nav" aria-label="Simulator screens">
@@ -24,11 +24,11 @@
 
 <main class="play">
   <section class="table" aria-label="Field">
-    <div class="opp-hand" aria-label="Opponent's hand">
+    <div class="opp-hand" aria-label="Opponent">
       <span class="who">Opponent</span>
       <span class="lp">LP 8000</span>
-      <div class="fd-row" id="oppHand"></div>
-      <p class="small"><span class="opp-t">Known to you:</span> <span id="oppKnown"></span></p>
+      <span class="muted small">Never acts this turn</span>
+      <p class="lingering small" title="Applied before your first action"><span class="dot"></span><b>Dimension Shifter</b>: cards sent to the GY are banished instead, until the end of the next turn.</p>
     </div>
     <div class="mat" id="mat" role="grid" aria-label="Field zones"></div>
     <div class="you-bar"><span class="who">You</span><span class="lp">LP 8000</span><span class="muted small" id="phase">Turn 1 · Main Phase 1</span></div>
@@ -45,7 +45,7 @@
       <div class="panel-head"><h2 id="logTitle">Log</h2><a class="small" href="tree.html">Lines (3)</a></div>
       <p class="notice" style="margin:10px 14px 0" id="rebuilt">Rebuilt after the engine stopped: 5 steps replayed in 2.4 s, every prompt matched.</p>
       <ol class="log" id="log"></ol>
-      <p class="engine-ver">ocgcore-wasm@70003ac · CardScripts@35c181d · seed 1</p>
+      <p class="engine-ver">ocgcore-wasm@70003ac · CardScripts@35c181d · seed 1 · Deck built from your cards</p>
     </section>
   </aside>
 </main>
@@ -61,9 +61,10 @@ const S = {
   field: { "M3": { id: 9674034 }, "O-S3": { id: 24207889, opp: true } },
   chain: [{ id: 9674034, text: "Add 1 Level 1 FIRE monster from your Deck to your hand", resolving: true }],
   log: [
-    { t: "Setup: 5 cards in hand. Opponent: 3 hand traps, There Can Be Only One face-up." , kind: "setup" },
-    { t: "You Normal Summon Snake-Eye Ash in Monster Zone 3.", note: "No opponent response possible here." },
-    { t: "Snake-Eye Ash activates (Chain Link 1).", windows: [14558127] },
+    { t: "Setup: 5 cards in hand. Opponent: There Can Be Only One face-up.", kind: "setup" },
+    { t: "Before your turn: the opponent activates Dimension Shifter.", kind: "setup opp" },
+    { t: "You Normal Summon Snake-Eye Ash in Monster Zone 3." },
+    { t: "Snake-Eye Ash activates (Chain Link 1)." },
   ],
 };
 const OFFERED = {
@@ -88,8 +89,8 @@ function drawMat() {
   $("mat").innerHTML = ROWS.map((r, ri) => `<div class="mrow ${ri < 2 ? "opp" : ri === 2 ? "mid" : ""}" role="row">` + r.map((s) => {
     if (!s) return `<span class="z gap" aria-hidden="true"></span>`;
     const [k, label] = s, c = S.field[k];
-    if (k === "Deck") return `<span class="z pile" role="gridcell" aria-label="Your Deck, 14,672 cards"><span class="facedown cardimg"></span><b>14,672</b></span>`;
-    if (k === "Extra") return `<button type="button" class="z pile" id="extraBtn" aria-label="Your Extra Deck"><span class="facedown cardimg"></span><b>2,301</b></button>`;
+    if (k === "Deck") return `<span class="z pile" role="gridcell" aria-label="Your Deck, 14,746 cards"><span class="facedown cardimg"></span><b>14,746</b></span>`;
+    if (k === "Extra") return `<button type="button" class="z pile" id="extraBtn" aria-label="Your Extra Deck"><span class="facedown cardimg"></span><b>6,903</b></button>`;
     if (k === "GY") return `<span class="z pile" role="gridcell" aria-label="Your GY, empty"><span class="zl">GY</span><b>0</b></span>`;
     if (k === "O-Deck") return `<span class="z pile opp" role="gridcell" aria-label="Opponent's Deck"><span class="facedown cardimg"></span><b>5</b></span>`;
     if (k === "O-Extra" || k === "O-GY" || k === "O-Field") return `<span class="z opp" role="gridcell"><span class="zl">${label}</span></span>`;
@@ -107,8 +108,6 @@ function drawHand() {
     const off = S.state === "idle" && OFFERED[id];
     return `<li><button type="button" class="hc ${off ? "offered" : ""} ${S.selected === id ? "sel" : ""}" data-card="${id}" ${off ? "" : 'aria-disabled="true"'} aria-label="${esc(name(id))}${off ? ", actions available" : ", nothing offered now"}">${img(id)}</button></li>`;
   }).join("");
-  $("oppHand").innerHTML = [1, 2, 3].map(() => `<span class="facedown cardimg"></span>`).join("");
-  $("oppKnown").textContent = [14558127, 23434538, 10045474].map(name).join(", ");
 }
 
 function drawPrompt() {
@@ -150,7 +149,7 @@ function drawChain() {
 
 function drawLog() {
   $("log").innerHTML = S.log.map((l, i) => `<li class="${l.kind ?? ""}"><span class="n">${i}</span><div><p>${esc(l.t)}</p>${l.note ? `<p class="small muted">${esc(l.note)}</p>` : ""}
-    ${(l.windows ?? []).map((w) => `<a class="whatif" href="tree.html#ash"><span class="dot"></span>${esc(name(w))} could respond here<span class="go">Open this line</span></a>`).join("")}</div></li>`).join("")
+    ${l.kind ? "" : `<a class="branch" href="tree.html#b">Try something else here</a>`}</div></li>`).join("")
     + (S.state === "search" || S.state === "place" ? `<li class="now"><span class="n">${S.log.length}</span><p>Waiting for your choice…</p></li>` : "");
   $("stepNo").textContent = `step ${S.log.length} of ${S.log.length}`;
   $("log").scrollTop = 1e6;
@@ -171,13 +170,13 @@ document.addEventListener("click", (e) => {
     if (a.place) { S.state = "place"; S.pendingAct = a.a; draw(); }
     else {
       S.chain = [{ id: S.selected, text: a.d }];
-      S.log.push({ t: `${name(S.selected)} activates (Chain Link 1).`, windows: [14558127] });
+      S.log.push({ t: `${name(S.selected)} activates (Chain Link 1).` });
       S.selected = null; S.state = "idle"; draw();
     }
   } else if (t.dataset.place || t.id === "anyZone") {
     const z = t.dataset.place ?? "M2";
     S.field[z] = { id: S.selected }; S.hand = S.hand.filter((x) => x !== S.selected);
-    S.log.push({ t: `You ${S.pendingAct === "Set" ? "Set" : "Normal Summon"} ${name(S.selected)} in Monster Zone ${z.slice(1)}.`, note: "The engine offered no opponent response here." });
+    S.log.push({ t: `You ${S.pendingAct === "Set" ? "Set" : "Normal Summon"} ${name(S.selected)} in Monster Zone ${z.slice(1)}.` });
     S.selected = null; S.state = "idle"; draw();
   } else if (t.id === "cancelAct") { S.state = "idle"; draw(); }
   else if (t.id === "extraOpen" || t.id === "extraBtn") { const n = $("extraNote"); if (n) n.hidden = false; }

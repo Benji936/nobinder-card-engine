@@ -9,8 +9,13 @@
 .lp { font: 700 var(--fs-body-sm)/1 var(--font-display); font-stretch: 87.5%; color: var(--c-muted); }
 .opp-hand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
 .opp-hand .who, .opp-t { color: var(--c-trade); }
-.fd-row { display: flex; gap: 4px; }
-.fd-row .cardimg { width: 26px; outline: 1px solid color-mix(in srgb, var(--c-trade) 50%, transparent); }
+.lingering { display: flex; align-items: baseline; gap: 6px; flex-basis: 100%; margin: 0; padding: 6px 10px; border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--c-trade) 40%, transparent); background: color-mix(in srgb, var(--c-trade) 8%, transparent); }
+.lingering b { color: var(--c-trade); }
+.lingering .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c-trade); transform: translateY(-1px); }
+.log li.opp p { color: var(--c-trade); }
+.branch { display: inline-block; margin-top: 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--c-muted); }
+.branch:hover { color: var(--c-text); }
 .you-bar { display: flex; align-items: center; gap: 12px; margin: 10px 0 8px; }
 .you-bar .who { color: var(--c-accent); }
 
@@ -77,11 +82,6 @@ button.z.pile { cursor: pointer; }
 .log .n { color: var(--c-muted); font-weight: 700; font-size: var(--fs-xs); padding-top: 2px; }
 .log li.setup p { color: var(--c-muted); }
 .log li.now p { color: var(--c-accent); }
-.whatif { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 8px; border-radius: var(--r-sm); text-decoration: none;
-  border: 1px solid color-mix(in srgb, var(--c-trade) 45%, transparent); color: var(--c-trade); font-size: var(--fs-xs); font-weight: 700; }
-.whatif:hover { background: color-mix(in srgb, var(--c-trade) 10%, transparent); }
-.whatif .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c-trade); }
-.whatif .go { margin-left: auto; color: var(--c-text); font-weight: 600; text-decoration: underline; }
 .engine-ver { margin: 0; padding: 8px 14px; border-top: 1px solid var(--c-border); color: var(--c-muted); font-size: var(--fs-2xs); }
 
 @media (max-width: 1080px) {

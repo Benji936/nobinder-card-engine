@@ -60,9 +60,10 @@
   .log { list-style: none; margin: 0; padding: 0; }
   .log li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid #25282d; font-size: var(--fs-body-sm); }
   .log .n { color: var(--c-muted); font-weight: 700; font-size: var(--fs-xs); }
-  .whatif { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-height: 44px; padding: 6px 10px; border-radius: var(--r-sm); text-decoration: none;
-    border: 1px solid color-mix(in srgb, var(--c-trade) 45%, transparent); color: var(--c-trade); font-size: var(--fs-xs); font-weight: 700; }
-  .whatif .go { margin-left: auto; color: var(--c-text); text-decoration: underline; font-weight: 600; }
+  .branch { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--fs-xs); font-weight: 600; color: var(--c-muted); }
+  .linger { margin: 4px 0 0; padding: 6px 10px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--c-trade) 40%, transparent);
+    background: color-mix(in srgb, var(--c-trade) 8%, transparent); font-size: var(--fs-xs); }
+  .linger b { color: var(--c-trade); }
   .chain li { display: grid; grid-template-columns: 20px 32px 1fr; gap: 8px; align-items: center; padding: 6px; border-radius: var(--r-sm); background: var(--c-well); list-style: none; font-size: var(--fs-body-sm); }
   .chain { margin: 10px 0 0; padding: 0; }
   .chain .cardimg { width: 32px; }
@@ -82,10 +83,11 @@
   </header>
 
   <section class="field" aria-label="Field">
-    <div class="side o"><span class="who">Opponent</span><span class="fd" aria-label="3 cards in hand: Ash Blossom, Maxx C, Infinite Impermanence"><span class="facedown cardimg"></span><span class="facedown cardimg"></span><span class="facedown cardimg"></span></span><span class="muted">LP 8000</span></div>
+    <div class="side o"><span class="who">Opponent</span><span class="muted">Never acts this turn · LP 8000</span></div>
+    <p class="linger"><b>Dimension Shifter</b>: cards sent to the GY are banished instead.</p>
     <button type="button" class="oppsum" id="oppToggle" aria-expanded="false" aria-controls="mat"><span>Their field: There Can Be Only One (S3)</span><span class="muted">Show</span></button>
     <div class="mat" id="mat"></div>
-    <div class="side y" style="padding-top:6px"><span class="who">You</span><span class="muted">LP 8000 · Deck 14,672</span></div>
+    <div class="side y" style="padding-top:6px"><span class="who">You</span><span class="muted">LP 8000 · Deck 14,746</span></div>
   </section>
   <div class="hand" id="hand" aria-label="Your hand"></div>
 
@@ -94,7 +96,7 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" aria-selected="true" data-tab="prompt">Choice</button>
       <button type="button" role="tab" aria-selected="false" data-tab="chain">Chain</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="log">Log<span class="badge" aria-label="1 what if">1</span></button>
+      <button type="button" role="tab" aria-selected="false" data-tab="log">Log</button>
       <button type="button" role="tab" aria-selected="false" data-tab="lines">Lines</button>
     </div>
     <div class="pane" id="pane"></div>
@@ -109,7 +111,7 @@ const ROWS = [
   [["", "GY", "o"], ["", "M5", "o"], ["", "M4", "o"], ["", "M3", "o"], ["", "M2", "o"], ["", "M1", "o"], ["", "Fd", "o"]],
   [null, null, ["", "EMZ", "emz"], null, ["", "EMZ", "emz"], null, null],
   [["", "Fd", ""], ["", "M1", ""], ["", "M2", ""], ["c", 9674034, ""], ["", "M4", ""], ["", "M5", ""], ["", "GY", ""]],
-  [["d", "2,301", ""], ["", "S1", ""], ["", "S2", ""], ["", "S3", ""], ["", "S4", ""], ["", "S5", ""], ["d", "14,672", ""]],
+  [["d", "6,903", ""], ["", "S1", ""], ["", "S2", ""], ["", "S3", ""], ["", "S4", ""], ["", "S5", ""], ["d", "14,746", ""]],
 ];
 $("mat").innerHTML = ROWS.map((r, i) => `<div class="mrow ${i === 2 ? "mid" : ""} ${i < 2 ? "o" : ""}">` + r.map((s) => {
   if (!s) return `<span class="z gap"></span>`;
@@ -128,11 +130,11 @@ const PANES = {
     <div class="confirm" style="margin:12px -12px -12px"><span class="small">${picked ? "1 of 1" : "0 of 1"}</span><button type="button" class="btn primary" ${picked ? "" : "disabled"}>Add to hand</button></div>`,
   chain: () => `<h2>Chain</h2><ol class="chain"><li><b>1</b>${img(9674034)}<div><b>Snake-Eye Ash</b><br><span class="muted small">Add 1 Level 1 FIRE monster from your Deck</span></div></li></ol>`,
   log: () => `<ol class="log">
-    <li><span class="n">0</span><p class="muted">Setup: 5 cards in hand. Opponent: 3 hand traps, There Can Be Only One.</p></li>
-    <li><span class="n">1</span><p>You Normal Summon Snake-Eye Ash in Monster Zone 3.</p></li>
-    <li><span class="n">2</span><div><p>Snake-Eye Ash activates (Chain Link 1).</p><a class="whatif" href="tree.html#ash">Ash Blossom could respond<span class="go">Open line</span></a></div></li>
+    <li><span class="n">0</span><p class="muted">Setup: 5 cards in hand. Opponent: There Can Be Only One; Dimension Shifter activated before your turn.</p></li>
+    <li><span class="n">1</span><div><p>You Normal Summon Snake-Eye Ash in Monster Zone 3.</p><a class="branch" href="tree.html#b">Try something else here</a></div></li>
+    <li><span class="n">2</span><div><p>Snake-Eye Ash activates (Chain Link 1).</p><a class="branch" href="tree.html#b">Try something else here</a></div></li>
     <li><span class="n">3</span><p style="color:var(--c-accent)">Waiting for your choice…</p></li></ol>`,
-  lines: () => `<ul class="lines"><li class="cur"><b>Main line</b><span>You are here, step 3</span></li><li><b>Ash Blossom at step 3, Called by the Grave</b><span>21 steps, finished</span></li><li><b>Ash Blossom at step 3, no response</b><span>9 steps, finished</span></li></ul><a class="small" href="tree.html">Compare end boards</a>`,
+  lines: () => `<ul class="lines"><li class="cur"><b>Main line</b><span>You are here, step 3</span></li><li><b>Step 4: Snake-Eye Oak instead of Poplar</b><span>21 steps, turn ended</span></li><li><b>Step 9: Fiendsmith Engraver before WANTED</b><span>14 steps, turn ended</span></li></ul><a class="small" href="tree.html">Compare end boards</a>`,
 };
 let tab = "prompt";
 const draw = () => { $("pane").innerHTML = PANES[tab](); document.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab))); };

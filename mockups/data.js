@@ -31,6 +31,7 @@ export const CARDS = {
   82732705: { name: "Skill Drain", kind: "Trap" },
   24207889: { name: "There Can Be Only One", kind: "Trap" },
   83326048: { name: "Dimensional Barrier", kind: "Trap" },
+  91800273: { name: "Dimension Shifter", kind: "Monster" },
   76375976: { name: "Mystic Mine", kind: "Spell" },
   58921041: { name: "Anti-Spell Fragrance", kind: "Trap" },
   90846359: { name: "Rivalry of Warlords", kind: "Trap" },

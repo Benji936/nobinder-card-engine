@@ -51,17 +51,22 @@
   .deck .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-body-sm); }
   .deck .big { font: 700 var(--fs-xl)/1 var(--font-display); font-stretch: 87.5%; }
 
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 3px 12px 3px 3px; border: 1px solid var(--c-border); border-radius: var(--r-pill);
-    background: none; cursor: pointer; font-size: var(--fs-body-sm); }
-  .chip img, .chip .cardimg { width: 23px; height: 34px; border-radius: 3px; }
-  .chip[aria-pressed="true"] { border-color: var(--c-trade); background: color-mix(in srgb, var(--c-trade) 12%, transparent); }
-  .chip[aria-pressed="true"]::after { content: "In hand"; font-size: var(--fs-2xs); font-weight: 800; color: var(--c-trade); }
   .flood { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
   .flood li { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 6px; border-radius: var(--r-sm); background: var(--c-well); }
   .flood li .cardimg { width: 34px; }
   .flood .what { font-size: var(--fs-body-sm); font-weight: 700; }
   .flood .where { font-size: var(--fs-xs); color: var(--c-muted); }
+  .seg.wrap { flex-wrap: wrap; }
+  .derived { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .derived li { display: grid; grid-template-columns: 23px 1fr auto; gap: 8px; align-items: center; padding: 4px 8px 4px 4px; border-radius: var(--r-sm); background: var(--c-well); font-size: var(--fs-sm); }
+  .derived li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .derived li b { color: var(--c-accent); font-size: var(--fs-sm); }
+  .derived li.more { grid-template-columns: 1fr; color: var(--c-muted); padding-left: 10px; }
+  .deck .extra { padding-top: 10px; border-top: 1px solid var(--c-border); }
+  .select { min-height: 36px; padding: 0 10px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-input-bg); color: var(--c-text); font: inherit; max-width: 100%; }
+  .top-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .top-list li { display: grid; grid-template-columns: 23px 1fr; gap: 8px; align-items: center; padding: 4px; border-radius: var(--r-sm); background: var(--c-well); font-size: var(--fs-sm); }
+  .linkish { border: 0; background: none; padding: 0; color: var(--c-mutual); font: inherit; cursor: pointer; text-decoration: underline; }
   .rules { display: grid; gap: 10px; font-size: var(--fs-body-sm); }
   .rules .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .rules input[type="number"] { width: 110px; min-height: 36px; padding: 0 10px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-input-bg); color: var(--c-text); font: inherit; }
@@ -131,36 +136,42 @@
     </section>
 
     <section class="block deck" aria-labelledby="deckTitle">
-      <div class="block-head"><h3 id="deckTitle">Deck</h3><span class="pill ok">Universal</span></div>
-      <div class="line"><span>Every Main Deck card, one copy each</span><span class="big">14,673</span></div>
-      <p class="small muted">Anything an effect can search, send or summon from the Deck is there. Draws and excavations take the top card of a seeded shuffle.</p>
-      <div class="line"><span>Extra copies in the Deck</span><button type="button" class="btn" style="min-height:32px">Add a copy</button></div>
-      <div class="line">
-        <span>Extra Deck</span>
-        <div class="seg" role="radiogroup" aria-label="Extra Deck">
-          <button type="button" role="radio" aria-checked="true">Every Extra Deck monster (2,301)</button><button type="button" role="radio" aria-checked="false">My 15</button>
-        </div>
+      <div class="block-head"><h3 id="deckTitle">Deck</h3><p>Built once, before the turn starts</p></div>
+      <div class="seg wrap" role="radiogroup" aria-label="Where your Deck comes from" id="src">
+        <button type="button" role="radio" aria-checked="true" data-src="derived">Built from your cards</button><button type="button" role="radio" aria-checked="false" data-src="universal">Universal</button><button type="button" role="radio" aria-checked="false" data-src="nobinder">A NoBinder deck</button>
       </div>
+
+      <div data-panel="derived">
+        <div class="line"><span>Main Deck</span><span class="big">14,747</span></div>
+        <p class="small muted">Every Main Deck card once, plus 3 copies of the 37 cards the engine says your hand and board can search, send or summon (2 steps deep).</p>
+        <ul class="derived" id="derived"></ul>
+        <div class="line" style="margin-top:4px"><span class="small muted">Generic cards with more than 60 choices (Foolish Burial…) stay at one copy.</span><button type="button" class="btn" style="min-height:32px">Add 3 copies of a card</button></div>
+      </div>
+
+      <div data-panel="universal" hidden>
+        <div class="line"><span>Main Deck</span><span class="big" id="uniCount">14,673</span></div>
+        <div class="line"><span>Copies of each card</span>
+          <div class="seg" role="radiogroup" aria-label="Copies of each card" id="copies"><button type="button" role="radio" aria-checked="true">1</button><button type="button" role="radio" aria-checked="false">3</button></div></div>
+        <p class="small muted">3 copies of everything is about three times slower to start and uses about 300 MB. May not run on a phone.</p>
+      </div>
+
+      <div data-panel="nobinder" hidden>
+        <div class="line"><label for="nbDeck">Deck</label>
+          <select id="nbDeck" class="select"><option>Snake-Eye Fiendsmith · 40 cards</option><option>Yubel · 42 cards</option></select></div>
+        <div class="line"><span>Starting hand</span>
+          <div class="seg" role="radiogroup" aria-label="Starting hand"><button type="button" role="radio" aria-checked="true">Draw 5</button><button type="button" role="radio" aria-checked="false">Pick 5</button></div></div>
+        <p class="small muted">The real 40 cards: searches only find what the deck holds. "Draw 5" uses the seed, so the same seed draws the same hand.</p>
+      </div>
+
+      <div class="line extra"><span>Extra Deck <span class="small muted" id="extraNote">every Extra Deck monster, 3 copies</span></span><span class="big" id="extraCount">6,903</span></div>
     </section>
   </div>
 
   <div class="side opp">
-    <h2>Opponent <span class="who">Inert unless a card below can respond</span></h2>
-
-    <section class="block" aria-labelledby="htTitle">
-      <div class="block-head"><h3 id="htTitle">Hand traps in their hand</h3><p id="htCount"></p></div>
-      <div class="chips" id="hts"></div>
-      <div class="search" style="margin-top:12px">
-        <label class="sr-only" for="htIn">Add another card to their hand</label>
-        <input id="htIn" type="text" autocomplete="off" spellcheck="false" placeholder="Add another card to their hand"
-          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="htList">
-        <ul id="htList" class="pick" role="listbox" hidden></ul>
-      </div>
-      <p class="small muted" style="margin-top:10px">The main line never uses them. Each time the engine lets one respond, that step gets a "what if" you can open as a separate line.</p>
-    </section>
+    <h2>Opponent <span class="who">Never acts during your turn</span></h2>
 
     <section class="block" aria-labelledby="fgTitle">
-      <div class="block-head"><h3 id="fgTitle">Floodgates on their field</h3><p>Face-up before your turn starts</p></div>
+      <div class="block-head"><h3 id="fgTitle">Floodgates on their field</h3><p>Face-up when your turn starts</p></div>
       <div class="search">
         <label class="sr-only" for="fgIn">Add a floodgate</label>
         <input id="fgIn" type="text" autocomplete="off" spellcheck="false" placeholder="Add a face-up card to their field"
@@ -170,19 +181,32 @@
       <ul class="flood" id="flood"></ul>
     </section>
 
+    <section class="block" aria-labelledby="preTitle">
+      <div class="block-head"><h3 id="preTitle">Activated before your first action</h3><p id="preCount"></p></div>
+      <div class="search">
+        <label class="sr-only" for="preIn">Add a card they activate</label>
+        <input id="preIn" type="text" autocomplete="off" spellcheck="false" placeholder="Add a card they activate first"
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="preList">
+        <ul id="preList" class="pick" role="listbox" hidden></ul>
+      </div>
+      <ul class="flood" id="pre"></ul>
+      <p class="small muted" style="margin-top:10px">These resolve in order before you act, and their effects last as the card says. Any question a card asks is answered here.</p>
+    </section>
+
     <section class="block rules" aria-labelledby="rulesTitle">
-      <div class="block-head"><h3 id="rulesTitle">Duel</h3><p>Master Rule 5</p></div>
-      <div class="line"><span>Who goes first</span>
-        <div class="seg" role="radiogroup" aria-label="Who goes first"><button type="button" role="radio" aria-checked="true">You</button><button type="button" role="radio" aria-checked="false" disabled title="Open question: going second is not in v1">Opponent</button></div></div>
+      <div class="block-head"><h3 id="rulesTitle">Duel</h3><p>Master Rule 5 · you go first</p></div>
       <div class="line"><label for="lp">Your LP</label><input id="lp" type="number" value="8000" step="100" min="100"></div>
-      <div class="line"><label for="seed">Shuffle seed</label><input id="seed" type="number" value="1" min="1"></div>
+      <div class="line"><label for="seed">Seed</label><span style="display:flex;gap:8px"><input id="seed" type="number" value="1" min="1"><button type="button" class="btn" id="reroll" style="min-height:36px">Reroll</button></span></div>
+      <p class="small muted">The seed decides draws, excavations and coin flips. Rerolling replays your line with new luck.</p>
+      <div class="line"><span>Top of your Deck <span class="pill warn" title="Needs the no-shuffle engine setting, checked in M1">Engine check pending</span></span><button type="button" class="btn" style="min-height:32px" id="topAdd">Put a card on top</button></div>
+      <ol class="top-list" id="top"></ol>
     </section>
   </div>
 </main>
 
 <div class="start">
   <p id="startNote"></p>
-  <a class="btn" href="index.html">Load a saved line</a>
+  <a class="btn" href="tree.html">Open a saved line</a>
   <a class="btn primary" id="startBtn" href="play.html">Start the turn</a>
 </div>
 
@@ -193,16 +217,20 @@ const X = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L
 
 let hand = [9674034, 80845034, 60764609, 24224830, 89023486];
 const board = {}; // slot key -> card id
-const opp = new Set([14558127, 23434538, 10045474]);
-const HT = [14558127, 23434538, 10045474, 97268402, 59438930, 94145021, 27204311, 73642296];
+const DERIVED = [90241276, 45663742, 72270339, 48452496, 98567237, 89023486];
 let flood = [{ id: 24207889, where: "Spell & Trap Zone 3, face-up", pill: '<span class="pill warn" title="M1 test: a Trap placed face-up was never activated">Placement untested</span>' }];
+let pre = [{ id: 91800273, where: "From their hand: cards sent to the GY are banished until the end of next turn", pill: '<span class="pill warn" title="M1 test: the opponent activates it before your first action">To verify</span>' }];
+let top = [90241276];
 
+function note() {
+  $("startNote").textContent = `${hand.length} cards in hand, ${Object.keys(board).length} on your board, ${flood.length} floodgate${flood.length === 1 ? "" : "s"}, ${pre.length} activated before your turn.`;
+}
 function drawHand() {
   $("hand").innerHTML = hand.map((id, i) => `<li>${img(id)}<span class="cap">${esc(name(id))}</span>
     <button type="button" class="rm" data-i="${i}" aria-label="Remove ${esc(name(id))} from your hand">${X}</button></li>`).join("")
     + (hand.length < 10 ? `<li><span class="empty-slot">${10 - hand.length} more allowed</span></li>` : "");
   $("handCount").textContent = `${hand.length} of 10`;
-  $("startNote").textContent = `${hand.length} cards in hand, ${Object.keys(board).length} on your board, ${opp.size} hand traps, ${flood.length} floodgate${flood.length === 1 ? "" : "s"}.`;
+  note();
 }
 $("hand").addEventListener("click", (e) => { const b = e.target.closest(".rm"); if (b) { hand.splice(+b.dataset.i, 1); drawHand(); } });
 combobox($("handIn"), $("handList"), (id) => { if (hand.length < 10) { hand.push(id); drawHand(); } });
@@ -218,7 +246,7 @@ function drawMat() {
   $("mat").innerHTML = MAT.flat().map((s) => {
     if (!s) return `<span class="slot gap" aria-hidden="true"></span>`;
     const [label, cls] = s, id = board[label];
-    if (cls === "static") return `<span class="slot static" title="${label}: ${label === "Deck" ? "universal" : label === "GY" ? "use the list below" : "set below"}">${label === "Deck" ? "Deck<br>14,673" : label === "Extra" ? "Extra<br>2,301" : label}</span>`;
+    if (cls === "static") return `<span class="slot static" title="${label}: ${label === "GY" ? "use the list below" : "set in the Deck block"}">${label === "Deck" ? "Deck<br>14,747" : label === "Extra" ? "Extra<br>6,903" : label}</span>`;
     return `<button type="button" class="slot ${cls} ${id ? "filled" : ""}" data-slot="${label}" aria-pressed="${placing === label}" aria-label="${label}${id ? ": " + esc(name(id)) : ", empty"}">${id ? img(id) + `<span class="tag">${label}</span>` : label}</button>`;
   }).join("");
 }
@@ -228,29 +256,50 @@ $("mat").addEventListener("click", (e) => {
   $("placerTitle").textContent = `Place a card in ${placing.replace(" · P", " (Pendulum scale)")}`;
   drawMat(); $("placeIn").focus();
 });
-combobox($("placeIn"), $("placeList"), (id) => { board[placing] = id; drawMat(); drawHand(); });
+combobox($("placeIn"), $("placeList"), (id) => { board[placing] = id; drawMat(); note(); });
 $("placerClose").addEventListener("click", () => { placing = null; $("placer").hidden = true; drawMat(); });
-$("pos").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) $("pos").querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b))); });
 
+$("derived").innerHTML = DERIVED.map((id) => `<li>${img(id)}<span>${esc(name(id))}</span><b>×3</b></li>`).join("") + `<li class="more"><span>+31 more</span></li>`;
+
+const row = (f, i, kind) => `<li>${img(f.id)}<div><div class="what">${esc(name(f.id))}</div><div class="where">${f.where}</div></div>
+  <div style="display:flex;align-items:center;gap:6px">${f.pill}<button type="button" class="icon-btn" data-kind="${kind}" data-i="${i}" aria-label="Remove ${esc(name(f.id))}">${X}</button></div></li>`;
 function drawOpp() {
-  $("hts").innerHTML = [...new Set([...HT, ...opp])].map((id) => `<button type="button" class="chip" data-id="${id}" aria-pressed="${opp.has(id)}">${img(id)}${esc(name(id))}</button>`).join("");
-  $("htCount").textContent = `${opp.size} in hand`;
-  $("flood").innerHTML = flood.length ? flood.map((f, i) => `<li>${img(f.id)}<div><div class="what">${esc(name(f.id))}</div><div class="where">${f.where}</div></div>
-    <div style="display:flex;align-items:center;gap:6px">${f.pill}<button type="button" class="icon-btn" data-i="${i}" aria-label="Remove ${esc(name(f.id))}">${X}</button></div></li>`).join("")
-    : `<li style="grid-template-columns:1fr"><span class="muted small">No floodgate. The engine plays your turn against an empty field.</span></li>`;
-  drawHand();
+  $("flood").innerHTML = flood.length ? flood.map((f, i) => row(f, i, "flood")).join("")
+    : `<li style="grid-template-columns:1fr"><span class="muted small">No floodgate. Your turn runs against an empty field.</span></li>`;
+  $("pre").innerHTML = pre.length ? pre.map((f, i) => row(f, i, "pre")).join("")
+    : `<li style="grid-template-columns:1fr"><span class="muted small">Nothing. Your turn starts clean.</span></li>`;
+  $("preCount").textContent = `${pre.length} card${pre.length === 1 ? "" : "s"}`;
+  $("top").innerHTML = top.map((id, i) => `<li>${img(id)}<span>${i === 0 ? "Top card" : `Card ${i + 1}`}: ${esc(name(id))}</span></li>`).join("");
+  note();
 }
-$("hts").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (!b) return; const id = +b.dataset.id; opp.has(id) ? opp.delete(id) : opp.add(id); drawOpp(); });
-$("flood").addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (b) { flood.splice(+b.dataset.i, 1); drawOpp(); } });
-combobox($("htIn"), $("htList"), (id) => { opp.add(id); drawOpp(); });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-kind]"); if (!b) return;
+  (b.dataset.kind === "flood" ? flood : pre).splice(+b.dataset.i, 1); drawOpp();
+});
 combobox($("fgIn"), $("fgList"), (id) => {
   const k = CARDS[id].kind;
   flood.push({ id, where: k === "Monster" ? "Monster Zone, face-up ATK" : "Spell & Trap Zone, face-up",
     pill: k === "Monster" ? '<span class="pill ok" title="Vanity\'s Fiend-style monster locks are tested">Applied by the engine</span>' : '<span class="pill warn">Placement untested</span>' });
   drawOpp();
 });
+combobox($("preIn"), $("preList"), (id) => {
+  pre.push({ id, where: id === 83326048 ? 'Declared: <b>Fusion</b> <button type="button" class="linkish">Change</button>' : "Activated before your first action",
+    pill: '<span class="pill warn">To verify</span>' });
+  drawOpp();
+});
+$("reroll").addEventListener("click", () => { $("seed").value = 1 + Math.floor(Math.random() * 99999); });
+
+$("src").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.src; });
+  const nb = b.dataset.src === "nobinder";
+  $("extraNote").textContent = nb ? "the deck's own 15 (open question: or every monster, 3 copies)" : "every Extra Deck monster, 3 copies";
+  $("extraCount").textContent = nb ? "15" : "6,903";
+});
+$("copies").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) $("uniCount").textContent = b.textContent === "3" ? "44,019" : "14,673"; });
 document.querySelectorAll(".seg").forEach((g) => g.id !== "pos" && g.addEventListener("click", (e) => { const b = e.target.closest("button:not([disabled])"); if (b) g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b))); }));
-drawMat(); drawOpp();
+$("pos").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) $("pos").querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b))); });
+drawMat(); drawHand(); drawOpp();
 </script>
 </body>
 </html>

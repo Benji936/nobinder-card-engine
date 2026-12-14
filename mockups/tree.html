@@ -11,15 +11,13 @@
 <style>
   main { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 24px; max-width: 1360px; margin: 0 auto; padding: 24px; align-items: start; }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-  .coverage { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: var(--fs-sm); color: var(--c-muted); }
-  .meter { flex: 1; height: 6px; border-radius: var(--r-pill); background: var(--c-well); overflow: hidden; }
-  .meter span { display: block; height: 100%; background: var(--c-trade); }
+  .saved { margin-bottom: 14px; font-size: var(--fs-sm); color: var(--c-muted); }
 
-  /* the tree: a rail per line; branches hang off the step where the opponent responded */
+  /* the tree: a rail per line; a branch hangs off the step where you chose differently */
   .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
-  .tree ul { margin-left: 18px; padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--c-trade) 45%, transparent); }
+  .tree ul { margin-left: 18px; padding-left: 14px; border-left: 2px solid var(--c-border); }
   .tree li { position: relative; }
-  .tree ul > li::before { content: ""; position: absolute; left: -16px; top: 26px; width: 14px; border-top: 2px solid color-mix(in srgb, var(--c-trade) 45%, transparent); }
+  .tree ul > li::before { content: ""; position: absolute; left: -16px; top: 26px; width: 14px; border-top: 2px solid var(--c-border); }
   .node { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; margin: 6px 0; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: var(--r-lg);
     background: var(--c-surface); text-align: left; cursor: pointer; }
   .node:hover { border-color: var(--c-muted); }
@@ -31,9 +29,6 @@
   .node .ab { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-right: 6px; border-radius: 4px; background: var(--c-surface-2); font-size: var(--fs-2xs); font-weight: 800; }
   .node[data-slot="A"] .ab { background: var(--c-accent); color: var(--c-on-accent); }
   .node[data-slot="B"] .ab { background: var(--c-mutual); color: var(--c-on-accent); }
-  .unopened { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; padding: 8px 12px; border: 1px dashed color-mix(in srgb, var(--c-trade) 45%, var(--c-border)); border-radius: var(--r-lg); font-size: var(--fs-xs); color: var(--c-muted); }
-  .unopened b { color: var(--c-trade); }
-  .unopened .btn { min-height: 32px; margin-left: auto; }
   .hint { margin-top: 10px; font-size: var(--fs-xs); color: var(--c-muted); }
 
   /* comparison */
@@ -57,24 +52,14 @@
   .diverge { display: grid; grid-template-columns: 140px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--c-border); font-size: var(--fs-body-sm); }
   .diverge > b { color: var(--c-muted); font-weight: 600; }
   .diverge ol { margin: 0; padding-left: 18px; }
-  .diverge li.split { color: var(--c-trade); font-weight: 700; }
+  .diverge li.split { color: var(--c-mutual); font-weight: 700; }
 
-  .windows { margin-top: 24px; }
-  .windows table { width: 100%; border-collapse: collapse; font-size: var(--fs-body-sm); }
-  .windows th { text-align: left; font-weight: 600; color: var(--c-muted); font-size: var(--fs-xs); padding: 6px 8px; border-bottom: 1px solid var(--c-border); }
-  .windows td { padding: 8px; border-bottom: 1px solid #25282d; vertical-align: middle; }
-  .windows td:first-child { color: var(--c-muted); font-weight: 700; width: 48px; }
-  .opp-c { color: var(--c-trade); font-weight: 700; }
 
   @media (max-width: 960px) {
     main { grid-template-columns: 1fr; padding: 16px; }
     .cmp-head, .row { grid-template-columns: 1fr 1fr; }
     .row > b, .cmp-head > span { grid-column: 1 / -1; }
     .diverge { grid-template-columns: 1fr; }
-    .windows table, .windows tbody, .windows tr, .windows td { display: block; }
-    .windows thead { display: none; }
-    .windows tr { padding: 8px 0; border-bottom: 1px solid var(--c-border); }
-    .windows td { border: 0; padding: 2px 0; }
   }
   @media (max-width: 520px) { .top .brand span { display: none; } .top > .btn { display: none; } }
 </style>
@@ -86,51 +71,31 @@
   <nav class="steps-nav" aria-label="Simulator screens">
     <a href="setup.html">Setup</a><a href="play.html">Play</a><a href="tree.html" aria-current="page">Lines</a>
   </nav>
-  <span class="spacer"></span>
-  <button type="button" class="btn">Export lines</button>
 </header>
 
 <main>
   <section aria-labelledby="treeTitle">
     <div class="head"><h2 id="treeTitle">Lines</h2><span class="small muted">From one setup, seed 1</span></div>
-    <div class="coverage"><span>2 of 7 opponent windows opened</span><span class="meter" aria-hidden="true"><span style="width:29%"></span></span></div>
+    <p class="saved">4 lines, saved in this browser only.</p>
     <ul class="tree" id="tree">
-      <li><button type="button" class="node main" data-line="main" data-slot="A" aria-pressed="true"><span class="t"><span class="ab">A</span>Main line</span><span class="s">23 steps, finished. Opponent never responds.</span><span class="pill ok">End board</span></button>
+      <li><button type="button" class="node main" data-line="main" data-slot="A" aria-pressed="true"><span class="t"><span class="ab">A</span>Main line</span><span class="s">23 steps, turn ended.</span><span class="pill ok">End board</span></button>
         <ul>
-          <li><button type="button" class="node" data-line="ashcbtg" data-slot="B" aria-pressed="true"><span class="t"><span class="ab">B</span>Ash Blossom at step 3, you chain Called by the Grave</span><span class="s">21 steps, finished.</span><span class="pill ok">End board</span></button></li>
-          <li><button type="button" class="node" data-line="ash" aria-pressed="false"><span class="t"><span class="ab">C</span>Ash Blossom at step 3, no response</span><span class="s">9 steps, you ended the turn.</span><span class="pill ok">End board</span></button>
+          <li><button type="button" class="node" data-line="oak" data-slot="B" aria-pressed="true"><span class="t"><span class="ab">B</span>Step 4: add Snake-Eye Oak instead of Poplar</span><span class="s">21 steps, turn ended.</span><span class="pill ok">End board</span></button></li>
+          <li><button type="button" class="node" data-line="engr" aria-pressed="false"><span class="t"><span class="ab">C</span>Step 9: Fiendsmith Engraver before WANTED</span><span class="s">14 steps, turn ended.</span><span class="pill ok">End board</span></button>
             <ul>
-              <li><div class="unopened"><span><b>Maxx "C"</b> could respond at step 6</span><a class="btn opp" href="play.html">Open</a></div></li>
+              <li><button type="button" class="node" data-line="spk" aria-pressed="false"><span class="t"><span class="ab">D</span>Step 12: Link Summon S:P Little Knight</span><span class="s">Stopped at step 13: the engine reported a script error. Later steps unverified.</span><span class="pill warn">Script error</span></button></li>
             </ul>
           </li>
-          <li><button type="button" class="node" data-line="maxx" aria-pressed="false"><span class="t"><span class="ab">D</span>Maxx "C" at step 7</span><span class="s">Stopped at step 11: the engine reported a script error. Later steps unverified.</span><span class="pill warn">Script error</span></button></li>
-          <li><div class="unopened"><span><b>Ash Blossom</b> could respond at step 9</span><a class="btn opp" href="play.html">Open</a></div></li>
-          <li><div class="unopened"><span><b>Maxx "C"</b> could respond at steps 12, 15, 18</span><a class="btn opp" href="play.html">Open</a></div></li>
         </ul>
       </li>
     </ul>
-    <p class="hint">The main line is compared with the line you pick (blue). Infinite Impermanence was never offered on the main line.</p>
+    <p class="hint">The main line is compared with the line you pick (blue). Start a new line from any step with "Try something else here" in the Play log.</p>
   </section>
 
   <section aria-labelledby="cmpTitle">
     <div class="head"><h2 id="cmpTitle">End boards</h2><a class="small" href="play.html">Open the picked line in Play</a></div>
     <div class="panel"><div class="panel-body" id="cmp"></div></div>
 
-    <div class="windows" aria-labelledby="winTitle">
-      <div class="head"><h2 id="winTitle">Where the opponent could respond on the main line</h2></div>
-      <table>
-        <thead><tr><th>Step</th><th>What happened</th><th>Engine offered</th><th>Line</th></tr></thead>
-        <tbody>
-          <tr><td>3</td><td>Snake-Eye Ash activates</td><td class="opp-c">Ash Blossom</td><td><span class="pill ok">B, C</span></td></tr>
-          <tr><td>7</td><td>Snake-Eyes Poplar is Special Summoned</td><td class="opp-c">Maxx "C"</td><td><span class="pill warn">D, stopped</span></td></tr>
-          <tr><td>9</td><td>WANTED: Seeker of Sinful Spoils activates</td><td class="opp-c">Ash Blossom</td><td><span class="pill none">Not opened</span></td></tr>
-          <tr><td>12</td><td>Fiendsmith's Requiem is Link Summoned</td><td class="opp-c">Maxx "C"</td><td><span class="pill none">Not opened</span></td></tr>
-          <tr><td>15</td><td>Fiendsmith's Lacrima is Special Summoned</td><td class="opp-c">Maxx "C"</td><td><span class="pill none">Not opened</span></td></tr>
-          <tr><td>18</td><td>Snake-Eyes Flamberge Dragon is Special Summoned</td><td class="opp-c">Maxx "C"</td><td><span class="pill none">Not opened</span></td></tr>
-          <tr><td>20</td><td>Original Sinful Spoils - Snake-Eye activates</td><td class="opp-c">Ash Blossom</td><td><span class="pill none">Not opened</span></td></tr>
-        </tbody>
-      </table>
-    </div>
   </section>
 </main>
 
@@ -138,12 +103,12 @@
 import { name, img, esc } from "./data.js";
 const $ = (id) => document.getElementById(id);
 const LINES = {
-  main: { label: "Main line", mon: [48452496, 2772337, 46640168, 29301450], st: [9674034], hand: [24224830], gy: 9, ban: 2, steps: 23, used: [], path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Ash Blossom: no", "Add Snake-Eyes Poplar", "Activate WANTED", "…"] },
-  ashcbtg: { letter: "B", label: "Ash at 3, Called by the Grave", mon: [48452496, 2772337, 46640168, 29301450], st: [9674034], hand: [], gy: 10, ban: 3, steps: 21, used: [14558127], path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Ash Blossom activates (opponent)", "You chain Called by the Grave", "Add Snake-Eyes Poplar", "…"] },
-  ash: { letter: "C", label: "Ash at 3, no response", mon: [9674034, 60764609], st: [], hand: [24224830, 80845034, 89023486], gy: 2, ban: 0, steps: 9, used: [14558127], path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Ash Blossom activates (opponent)", "Search negated", "Normal Summon is used: turn ends", ""] },
-  maxx: { letter: "D", label: "Maxx \"C\" at 7", partial: true, mon: [9674034, 90241276], st: [], hand: [80845034, 24224830, 60764609], gy: 1, ban: 0, steps: 11, used: [23434538], path: ["…", "Poplar is Special Summoned", "Maxx \"C\" activates (opponent)", "…", "Stopped: script error at step 11", ""] },
+  main: { label: "Main line", mon: [48452496, 2772337, 46640168, 29301450], st: [9674034], hand: [24224830], gy: 9, ban: 2, path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Add Snake-Eyes Poplar", "Poplar Special Summons itself", "Activate WANTED", "…"] },
+  oak: { letter: "B", label: "Oak instead of Poplar", mon: [48452496, 2772337, 65741786, 29301450], st: [90241276], hand: [24224830], gy: 8, ban: 3, path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Add Snake-Eye Oak", "Oak Special Summons itself", "Activate WANTED", "…"] },
+  engr: { letter: "C", label: "Engraver before WANTED", mon: [48452496, 46640168], st: [9674034], hand: [24224830, 80845034], gy: 6, ban: 1, path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Add Snake-Eyes Poplar", "Poplar Special Summons itself", "Fiendsmith Engraver activates", "…"] },
+  spk: { letter: "D", label: "S:P Little Knight", partial: true, mon: [29301450, 90241276], st: [], hand: [24224830, 80845034], gy: 4, ban: 0, path: ["Normal Summon Snake-Eye Ash", "Ash's effect activates", "Add Snake-Eyes Poplar", "Poplar Special Summons itself", "Fiendsmith Engraver activates", "Stopped: script error at step 13"] },
 };
-let B = "ashcbtg";
+let B = "oak";
 const figs = (ids, other) => ids.length ? ids.map((id) => `<figure class="${other.includes(id) ? "" : "only"}">${img(id)}<figcaption>${esc(name(id))}</figcaption></figure>`).join("")
   + other.filter((id) => !ids.includes(id)).map((id) => `<figure class="gone" title="On the other line only">${img(id)}<figcaption>${esc(name(id))}</figcaption></figure>`).join("")
   : `<span class="muted small">None</span>`;
@@ -151,12 +116,11 @@ function draw() {
   const a = LINES.main, b = LINES[B];
   const row = (label, fa, fb) => `<div class="row"><b>${label}</b><div>${fa}</div><div>${fb}</div></div>`;
   $("cmp").innerHTML = `<div class="cmp-head"><span></span><h3><span class="ab" style="background:var(--c-accent)">A</span>${esc(a.label)}</h3><h3><span class="ab" style="background:var(--c-mutual)">${b.letter}</span>${esc(b.label)}</h3></div>`
-    + (b.partial ? `<p class="notice warn" style="margin-bottom:10px">Line ${b.letter} stopped at step 11 on a script error. Its board is the state before the error, not an end board.</p>` : "")
+    + (b.partial ? `<p class="notice warn" style="margin-bottom:10px">Line ${b.letter} stopped at step 13 on a script error. Its board is the state before the error, not an end board.</p>` : "")
     + row("Monsters", `<div class="cards">${figs(a.mon, b.mon)}</div>`, `<div class="cards">${figs(b.mon, a.mon)}</div>`)
     + row("Spells & Traps", `<div class="cards">${figs(a.st, b.st)}</div>`, `<div class="cards">${figs(b.st, a.st)}</div>`)
     + row("Hand left", `<div class="cards">${figs(a.hand, b.hand)}</div>`, `<div class="cards">${figs(b.hand, a.hand)}</div>`)
     + row("GY, banished", `<span class="num">${a.gy}<small>GY</small> ${a.ban}<small>banished</small></span>`, `<span class="num">${b.gy}<small>GY</small> ${b.ban}<small>banished</small></span>`)
-    + row("Opponent used", a.used.length ? `<div class="cards">${figs(a.used, a.used)}</div>` : `<span class="muted small">Nothing</span>`, b.used.length ? `<div class="cards">${figs(b.used, b.used)}</div>` : `<span class="muted small">Nothing</span>`)
     + `<div class="diverge"><b>Where they split</b><ol>${b.path.filter(Boolean).map((p, i) => `<li class="${a.path[i] !== p ? "split" : ""}">${esc(p)}</li>`).join("")}</ol></div>`
     + `<div class="legend"><span class="l1">Only on this line</span><span class="l2">Only on the other line</span></div>`;
   document.querySelectorAll(".node").forEach((n) => {
@@ -166,7 +130,7 @@ function draw() {
   });
 }
 $("tree").addEventListener("click", (e) => { const n = e.target.closest(".node"); if (n && n.dataset.line !== "main") { B = n.dataset.line; draw(); } });
-if (location.hash === "#ash") B = "ash";
+if (location.hash === "#b") B = "oak";
 draw();
 </script>
 </body>
