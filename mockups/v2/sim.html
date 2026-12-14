@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combo simulator · mockup v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<style>
+/* Mockup v2: one screen. Playmat felt + gold for "you can act". Desktop only. */
+:root {
+  --bg: #0b1511; --felt: #10241b; --felt-2: #143026; --zone: #0d1d16; --line: #24483a; --line-2: #31604d;
+  --ink: #e9f1ec; --ink-2: #a8bdb2; --ink-3: #7f978a;
+  --gold: #e3b450; --gold-ink: #1c1405; --gold-soft: rgba(227,180,80,.16);
+  --opp: #e07a6b; --opp-soft: rgba(224,122,107,.14);
+  --panel: #0f1c17; --panel-2: #142520; --menu: #18292279;
+  --r-s: 4px; --r-m: 8px;
+  /* field cards scale with the window height so field + prompt + hand always fit */
+  --card-h: clamp(92px, calc((100vh - 52px - 132px - 54px - 74px - 176px - 60px) / 3), 150px); --card-w: calc(var(--card-h) * .686);
+  --z-menu: 50; --z-pop: 40;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 Barlow, system-ui, sans-serif; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+img { display: block; }
+
+.app { height: 100vh; display: grid; grid-template-rows: 52px 1fr 132px; grid-template-columns: 1fr 340px; grid-template-areas: "top top" "table side" "hist hist"; }
+
+/* ---------- top bar ---------- */
+.top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font: 700 17px/1 "Barlow Semi Condensed"; letter-spacing: .01em; margin-right: 8px; }
+.brand span { color: var(--ink-3); font-weight: 500; }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); white-space: nowrap; }
+.chip:hover { border-color: var(--line-2); }
+.chip b { font-weight: 600; }
+.chip .k { color: var(--ink-3); }
+.chip svg { width: 14px; height: 14px; }
+.spacer { flex: 1; }
+.btn { height: 34px; padding: 0 14px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); display: inline-flex; align-items: center; gap: 8px; }
+.btn:hover { border-color: var(--line-2); }
+.btn.gold { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); font-weight: 600; }
+.btn svg { width: 16px; height: 16px; }
+kbd { font: 600 11px/1 Barlow; padding: 2px 5px; border: 1px solid var(--line-2); border-radius: 3px; color: var(--ink-2); }
+
+/* ---------- table ---------- */
+.table { grid-area: table; position: relative; display: grid; grid-template-rows: auto 1fr auto auto; min-height: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
+.opp { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.opp .lbl { color: var(--opp); font-weight: 600; }
+.fg { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 4px; border-radius: var(--r-s); background: var(--opp-soft); border: 1px solid rgba(224,122,107,.35); }
+.fg img { width: 22px; height: 32px; border-radius: 2px; }
+.fg.off { opacity: .45; background: none; }
+.fg button { border: 0; background: none; padding: 2px 4px; color: var(--ink-2); }
+.fg .when { color: var(--ink-3); font-size: 12px; }
+.addfg { border: 1px dashed var(--line-2); background: none; border-radius: var(--r-s); height: 32px; padding: 0 10px; color: var(--ink-2); }
+
+.mat { min-height: 0; align-self: center; justify-self: center; display: grid; grid-template-columns: repeat(7, var(--card-w)); grid-auto-rows: var(--card-h); gap: 14px 16px; padding: 12px 0; }
+.z { position: relative; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--zone); display: grid; place-items: center; color: var(--ink-3); font: 600 12px/1 "Barlow Semi Condensed"; letter-spacing: .02em; }
+.z.gap { visibility: hidden; }
+.z.emz { border-style: dashed; }
+.z .n { position: absolute; bottom: 6px; right: 6px; font: 700 13px/1 Barlow; color: var(--ink); background: rgba(0,0,0,.55); padding: 2px 5px; border-radius: 3px; }
+.z.pile img { opacity: .9; }
+.cardbtn { position: relative; padding: 0; border: 0; background: none; border-radius: var(--r-s); width: var(--card-w); height: var(--card-h); }
+.cardbtn img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-s); box-shadow: 0 2px 6px rgba(0,0,0,.45); }
+.cardbtn.act::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--gold); border-radius: 6px; pointer-events: none; }
+.cardbtn.def img { transform: rotate(90deg) scale(.72); }
+.cardbtn .badge { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); padding: 1px 7px; border-radius: 999px; background: var(--gold); color: var(--gold-ink); font: 700 11px/1.5 Barlow; white-space: nowrap; }
+.back { width: 100%; height: 100%; border-radius: var(--r-s); background: repeating-linear-gradient(45deg, #5a3a1c 0 6px, #4a2f16 6px 12px); border: 2px solid #2b1a0b; }
+
+/* prompt bar: the engine is asking something */
+.ask { margin: 0 20px; display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: var(--r-m); background: var(--panel); border: 1px solid var(--gold); }
+.ask img { width: 34px; height: 50px; border-radius: 3px; }
+.ask p { margin: 0; flex: 1; }
+.ask p small { display: block; color: var(--ink-3); }
+
+.hand { display: flex; justify-content: center; gap: 12px; padding: 14px 20px 12px; }
+.hand .cardbtn { --card-w: 102px; --card-h: 148px; transition: transform .15s ease; }
+.hand .cardbtn:hover, .hand .cardbtn:focus-visible { transform: translateY(-8px); }
+.handlbl { position: absolute; left: 20px; top: 14px; margin: 0; max-width: 150px; color: var(--ink-3); font-size: 13px; }
+.handlbl b { color: var(--ink); }
+
+/* ---------- side: search ---------- */
+.side { grid-area: side; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.side h2 { font: 700 15px/1 "Barlow Semi Condensed"; margin: 0; }
+.side .head { padding: 14px 16px 10px; display: flex; justify-content: space-between; align-items: baseline; }
+.side .head span { color: var(--ink-3); font-size: 13px; }
+.search { margin: 0 16px; position: relative; }
+.search input { width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: var(--r-m); border: 1px solid var(--line-2); background: var(--zone); }
+.search svg { position: absolute; left: 11px; top: 12px; width: 16px; height: 16px; color: var(--ink-3); }
+.filters { display: flex; gap: 6px; padding: 10px 16px; }
+.filters button { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--ink-2); font-size: 13px; }
+.filters button[aria-pressed="true"] { background: var(--gold-soft); border-color: var(--gold); color: var(--ink); }
+.results { list-style: none; margin: 0; padding: 0 8px 12px; overflow: auto; flex: 1; }
+.results li { display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: var(--r-m); }
+.results li:hover { background: var(--panel-2); }
+.results img { width: 36px; height: 52px; border-radius: 3px; }
+.results .nm { font-weight: 600; line-height: 1.2; }
+.results .meta { color: var(--ink-3); font-size: 12px; }
+.results .lim { color: var(--opp); }
+.results button { height: 30px; padding: 0 10px; border-radius: var(--r-m); border: 1px solid var(--line-2); background: none; color: var(--ink); font-size: 13px; }
+.results button:hover { border-color: var(--gold); color: var(--gold); }
+.side .foot { border-top: 1px solid var(--line); padding: 10px 16px; color: var(--ink-3); font-size: 13px; }
+
+/* ---------- history ---------- */
+.hist { grid-area: hist; border-top: 1px solid var(--line); background: var(--panel); display: grid; grid-template-columns: 168px 1fr; min-width: 0; }
+.hist .meta { padding: 12px 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.hist .meta b { font: 700 15px/1.1 "Barlow Semi Condensed"; }
+.hist .meta span { color: var(--ink-3); font-size: 13px; }
+.steps { list-style: none; margin: 0; padding: 14px 16px; display: flex; gap: 8px; overflow-x: auto; align-items: stretch; scrollbar-color: var(--line-2) transparent; }
+.step { flex: 0 0 auto; }
+.step button { height: 100%; width: 170px; display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; text-align: left; padding: 8px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); }
+.step img { width: 30px; height: 44px; border-radius: 2px; }
+.step .i { font: 700 11px/1 Barlow; color: var(--ink-3); }
+.step .t { font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.step.manual button { border-style: dashed; }
+.step.manual .i { color: var(--gold); }
+.step.opp .i { color: var(--opp); }
+.step.cur button { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.step.future button { opacity: .45; }
+.step.next button { width: 120px; grid-template-columns: 1fr; place-items: center; border-style: dashed; color: var(--ink-3); }
+.arrow { flex: 0 0 auto; align-self: center; color: var(--line-2); }
+
+/* ---------- context menu ---------- */
+.menu { position: fixed; z-index: var(--z-menu); width: 300px; background: #13241d; border: 1px solid var(--line-2); border-radius: var(--r-m); box-shadow: 0 12px 32px rgba(0,0,0,.55); padding: 6px; }
+.menu[hidden] { display: none; }
+.menu .mh { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 6px 6px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.menu .mh img { width: 44px; height: 64px; border-radius: 3px; }
+.menu .mh b { display: block; line-height: 1.2; }
+.menu .mh small { color: var(--ink-3); }
+.menu .grp { padding: 8px 8px 4px; color: var(--ink-3); font-size: 12px; }
+.menu [role="menuitem"] { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px; border-radius: var(--r-s); }
+.menu [role="menuitem"] span { display: block; color: var(--ink-2); font-size: 13px; line-height: 1.3; }
+.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus { background: var(--gold-soft); outline: none; }
+.menu [role="menuitem"].legal b { color: var(--gold); }
+.menu [role="menuitem"][aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+
+/* ---------- popovers ---------- */
+.pop { position: fixed; z-index: var(--z-pop); top: 58px; width: 380px; background: #13241d; border: 1px solid var(--line-2); border-radius: var(--r-m); box-shadow: 0 12px 32px rgba(0,0,0,.55); padding: 16px; }
+.pop[hidden] { display: none; }
+.pop h3 { margin: 0 0 4px; font: 700 16px/1.2 "Barlow Semi Condensed"; }
+.pop p { margin: 0 0 12px; color: var(--ink-2); font-size: 14px; }
+.pop label { display: block; margin: 12px 0 6px; font-weight: 600; font-size: 14px; }
+.pop select, .pop input[type=text] { width: 100%; height: 38px; border-radius: var(--r-m); border: 1px solid var(--line-2); background: var(--zone); padding: 0 10px; }
+.seg { display: flex; border: 1px solid var(--line-2); border-radius: var(--r-m); overflow: hidden; }
+.seg button { flex: 1; height: 36px; border: 0; background: none; color: var(--ink-2); }
+.seg button[aria-pressed="true"] { background: var(--gold-soft); color: var(--ink); font-weight: 600; }
+.pop .warn { margin-top: 14px; padding: 10px; border-radius: var(--r-m); background: var(--opp-soft); color: var(--ink); font-size: 13px; }
+.pop .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+.toast { position: fixed; left: 50%; bottom: 148px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: var(--r-m); font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <div class="brand">NoBinder <span>Combo simulator</span></div>
+    <button class="chip" id="fmtBtn" aria-haspopup="dialog" aria-expanded="false"><span class="k">Format</span><b>2026.10 TCG</b>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 6 4 4 4-4"/></svg></button>
+    <button class="chip" id="deckBtn" aria-haspopup="dialog" aria-expanded="false"><span class="k">Deck</span><b>Every card ×3</b><span class="k">· Extra: my list (9)</span></button>
+    <button class="chip" id="seedBtn" title="Reroll the shuffle"><span class="k">Seed</span><b id="seed">48213</b>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/></svg></button>
+    <div class="spacer"></div>
+    <button class="btn" id="undo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4 2 7l3 3M2 7h8a4 4 0 0 1 0 8H8"/></svg>Undo <kbd>Ctrl Z</kbd></button>
+    <button class="btn" id="restart">Restart turn</button>
+    <button class="btn" id="combos" aria-haspopup="dialog">My combos (3)</button>
+    <button class="btn gold" id="saveBtn" aria-haspopup="dialog">Save as combo</button>
+  </header>
+
+  <main class="table" aria-label="Your field">
+    <div class="opp" aria-label="Opponent">
+      <span class="lbl">Opponent</span>
+      <span class="fg"><img src="https://images.ygoprodeck.com/images/cards_small/47084486.jpg" alt=""><span>Vanity's Fiend</span><span class="when">on field</span><button aria-label="Turn Vanity's Fiend off">✕</button></span>
+      <span class="fg off"><img src="https://images.ygoprodeck.com/images/cards_small/91800273.jpg" alt=""><span>Dimension Shifter</span><span class="when">before your turn · off</span><button aria-label="Turn Dimension Shifter on">+</button></span>
+      <button class="addfg" id="addFg">+ Floodgate or pre-turn card</button>
+      <span class="spacer"></span>
+      <span style="color:var(--ink-3);font-size:13px">They never respond during your turn</span>
+    </div>
+
+    <div class="mat" id="mat"></div>
+
+    <div class="ask" role="status" id="ask">
+      <img src="https://images.ygoprodeck.com/images/cards_small/90241276.jpg" alt="">
+      <p><b>Snake-Eyes Poplar was Special Summoned.</b> Use its effect to add a “Snake-Eye” Spell/Trap from your Deck to your hand?<small>The engine is waiting for this before anything else.</small></p>
+      <button class="btn gold" data-say="Poplar effect used">Use it</button>
+      <button class="btn" data-say="Effect skipped">Not now</button>
+    </div>
+
+    <div style="position:relative">
+      <ul class="hand" id="hand" aria-label="Your hand" style="list-style:none;margin:0"></ul>
+      <p class="handlbl"><b id="handN">Hand 4</b><br>Right-click (or click) a card for its actions</p>
+    </div>
+  </main>
+
+  <aside class="side" aria-label="Add cards to your hand">
+    <div class="head"><h2>Add to hand</h2><span>Goes in as a step</span></div>
+    <div class="search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="m11 11 3 3"/></svg>
+      <label class="sr" for="q">Search a card</label>
+      <input id="q" type="search" placeholder="Search a card name" value="ash" autocomplete="off">
+    </div>
+    <div class="filters" role="group" aria-label="Filter">
+      <button aria-pressed="true" data-f="all">All</button><button aria-pressed="false" data-f="m">Monsters</button><button aria-pressed="false" data-f="s">Spells</button><button aria-pressed="false" data-f="t">Traps</button>
+    </div>
+    <ul class="results" id="results"></ul>
+    <div class="foot">Limited and Semi-Limited follow the format. Cards over the limit can't be added.</div>
+  </aside>
+
+  <section class="hist" aria-label="Steps">
+    <div class="meta">
+      <b>Steps</b>
+      <span id="stepInfo">Step 6 of 6 · Main Phase 1</span>
+      <span style="font-size:12px">Click a step to go back to it</span>
+    </div>
+    <ol class="steps" id="steps"></ol>
+  </section>
+</div>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+
+<div class="pop" id="fmtPop" role="dialog" aria-label="Format" hidden style="left:120px">
+  <h3>Format</h3>
+  <p>Sets which cards the Deck holds and how many copies. Changing it starts the turn again from step 1.</p>
+  <label for="fmt">Banlist</label>
+  <select id="fmt"><option>2026.10 TCG</option><option>2026.10 OCG</option><option>2026.10 Worlds</option><option>2026.10 Traditional</option><option>No banlist</option></select>
+  <div class="warn">2 cards on this board are over the limit in OCG: they would be removed.</div>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn gold" data-close>Apply and restart</button></div>
+</div>
+
+<div class="pop" id="deckPop" role="dialog" aria-label="Deck" hidden style="left:360px">
+  <h3>Deck</h3>
+  <p>Where searches and draws come from.</p>
+  <label>Main Deck</label>
+  <div class="seg"><button aria-pressed="true">Every card</button><button aria-pressed="false">A deck list</button></div>
+  <label>Copies of each card</label>
+  <div class="seg"><button aria-pressed="false">1</button><button aria-pressed="false">2</button><button aria-pressed="true">3</button></div>
+  <label>Extra Deck</label>
+  <div class="seg"><button aria-pressed="true">My list (9)</button><button aria-pressed="false">Every monster (slow)</button></div>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn gold" data-close>Apply and restart</button></div>
+</div>
+
+<div class="pop" id="fgPop" role="dialog" aria-label="Opponent cards" hidden style="left:520px;top:104px">
+  <h3>Opponent card</h3>
+  <p>Floodgates sit face-up on their field all turn. Pre-turn cards (like Dimension Shifter) are activated before your first action.</p>
+  <label for="fgq">Card</label><input id="fgq" type="text" placeholder="Search a card name">
+  <label>How it applies</label>
+  <div class="seg"><button aria-pressed="true">Face-up on field</button><button aria-pressed="false">Activated before my turn</button></div>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn gold" data-close>Add and restart</button></div>
+</div>
+
+<div class="pop" id="savePop" role="dialog" aria-label="Save as combo" hidden style="right:16px">
+  <h3>Save as combo</h3>
+  <p>Saves the starting hand, the format, the opponent cards and all 6 steps. You can open it later and continue or branch from any step.</p>
+  <label for="cname">Name</label><input id="cname" type="text" value="Ash + WANTED into Doomed Dragon">
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn gold" data-close data-say="Combo saved">Save combo</button></div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const img = (id) => `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
+const C = {
+  9674034: "Snake-Eye Ash", 80845034: "WANTED: Seeker of Sinful Spoils", 60764609: "Fiendsmith Engraver", 24224830: "Called by the Grave",
+  89023486: "Original Sinful Spoils - Snake-Eye", 90241276: "Snake-Eyes Poplar", 72270339: "Diabellstar the Black Witch", 45663742: "Snake-Eye Oak",
+  14558127: "Ash Blossom & Joyous Spring", 10045474: "Infinite Impermanence", 2463794: "Fiendsmith's Requiem", 58071334: "Snake-Eyes Doomed Dragon",
+};
+// Actions come from the engine's offers at this moment; "Edit" actions are manual moves, recorded as steps too.
+const ACTIONS = {
+  9674034: { where: "Monster Zone 3 · face-up Attack", legal: [], info: "No action right now (its effect was used this turn)." },
+  90241276: { where: "Monster Zone 2 · face-up Attack", legal: [], info: "Waiting for the question above." },
+  80845034: { where: "Hand", legal: [["Activate", "Add 1 “Diabellstar” monster from your Deck or GY to your hand"], ["Set", "Set it in a Spell & Trap Zone"]] },
+  60764609: { where: "Hand", legal: [["Activate", "Add 1 “Fiendsmith” Spell/Trap from your Deck to your hand"]] },
+  24224830: { where: "Hand", legal: [["Set", "Set it in a Spell & Trap Zone"]], blocked: ["Activate", "Needs a monster in a GY"] },
+  89023486: { where: "Hand", legal: [["Set", "Set it in a Spell & Trap Zone"]] },
+  72270339: { where: "GY", legal: [] },
+};
+const mat = [
+  [null, null, ["EMZ", "emz"], null, ["EMZ", "emz"], null, null],
+  [["Field"], ["M1"], ["M2", 90241276], ["M3", 9674034], ["M4"], ["M5"], ["GY", "pile", 72270339, 1]],
+  [["Extra", "back", null, 9], ["S1"], ["S2"], ["S3"], ["S4"], ["S5"], ["Deck", "back", null, 36163]],
+];
+const hand = [80845034, 60764609, 24224830, 89023486];
+const steps = [
+  { t: "Start: 5 cards in hand", c: 9674034, k: "" },
+  { t: "Normal Summon Snake-Eye Ash", c: 9674034 },
+  { t: "Ash: add Snake-Eyes Poplar from Deck", c: 90241276 },
+  { t: "Added Diabellstar to hand", c: 72270339, k: "manual" },
+  { t: "Send Diabellstar to GY (manual)", c: 72270339, k: "manual" },
+  { t: "Poplar: Special Summon itself", c: 90241276 },
+];
+let cur = steps.length - 1;
+
+function cardBtn(id, cls = "") {
+  const act = ACTIONS[id]?.legal?.length ? " act" : "";
+  return `<button class="cardbtn${act} ${cls}" data-card="${id}" aria-label="${C[id]}${act ? ", has actions" : ""}" aria-haspopup="menu"><img src="${img(id)}" alt="" width="92" height="134"></button>`;
+}
+function renderMat() {
+  document.getElementById("mat").innerHTML = mat.flat().map((z) => {
+    if (!z) return `<div class="z gap"></div>`;
+    const [label, kind, id, n] = z;
+    if (kind === "back") return `<div class="z pile" aria-label="${label}, ${n} cards"><div class="back"></div><span class="n">${n.toLocaleString()}</span></div>`;
+    if (kind === "pile") return `<div class="z pile">${cardBtn(id)}<span class="n">${n}</span></div>`;
+    if (typeof kind === "number") return `<div class="z">${cardBtn(kind)}</div>`;
+    return `<div class="z ${kind || ""}">${label}</div>`;
+  }).join("");
+}
+function renderHand() { document.getElementById("handN").textContent = `Hand ${hand.length}`; document.getElementById("hand").innerHTML = hand.map((id) => `<li>${cardBtn(id)}</li>`).join(""); }
+function renderSteps() {
+  const el = document.getElementById("steps");
+  el.innerHTML = steps.map((s, i) => `${i ? '<li class="arrow" aria-hidden="true">›</li>' : ""}<li class="step ${s.k || ""} ${i === cur ? "cur" : ""} ${i > cur ? "future" : ""}">
+      <button data-step="${i}" aria-current="${i === cur ? "step" : "false"}"><img src="${img(s.c)}" alt=""><span><span class="i">${i === 0 ? "Start" : `Step ${i}`}${s.k === "manual" ? " · added by you" : ""}</span><span class="t">${s.t}</span></span></button></li>`).join("")
+    + `<li class="arrow" aria-hidden="true">›</li><li class="step next"><button disabled>Next step appears here</button></li>`;
+  document.getElementById("stepInfo").textContent = cur === steps.length - 1 ? `Step ${cur} of ${steps.length - 1} · Main Phase 1` : `Viewing step ${cur} · steps after it are kept until you act`;
+  el.scrollLeft = el.scrollWidth;
+}
+
+const SEARCH = [
+  [14558127, "m", "Monster · Tuner", 3], [9674034, "m", "Monster · Level 1 FIRE", 3], [10045474, "t", "Trap", 3],
+  [72270339, "m", "Monster · Level 8 FIRE", 1], [45663742, "m", "Monster · Level 1 FIRE", 3], [24224830, "s", "Quick-Play Spell", 3],
+];
+function renderResults() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const f = document.querySelector(".filters [aria-pressed=true]").dataset.f;
+  const rows = SEARCH.filter(([id, t]) => (f === "all" || f === t) && (!q || C[id].toLowerCase().includes(q)));
+  document.getElementById("results").innerHTML = rows.map(([id, , meta, lim]) => `<li><img src="${img(id)}" alt=""><div><div class="nm">${C[id]}</div><div class="meta">${meta}${lim < 3 ? ` · <span class="lim">Limited: 1 in play</span>` : ""}</div></div><button data-add="${id}" ${lim < 3 ? "disabled title='Already 1 in play'" : ""}>Add</button></li>`).join("")
+    || `<li style="grid-template-columns:1fr;color:var(--ink-3)">No card matches “${q}”.</li>`;
+}
+
+// ---------- context menu ----------
+const menu = document.getElementById("menu");
+function openMenu(id, x, y, from) {
+  const a = ACTIONS[id] || { where: "", legal: [] };
+  const legal = a.legal.map(([t, d]) => `<button role="menuitem" class="legal" data-say="${t}: ${C[id]}"><b>${t}</b><span>${d}</span></button>`).join("");
+  const blocked = a.blocked ? `<button role="menuitem" aria-disabled="true"><b>${a.blocked[0]}</b><span>${a.blocked[1]}</span></button>` : "";
+  menu.innerHTML = `<div class="mh"><img src="${img(id)}" alt=""><div><b>${C[id]}</b><small>${a.where}</small></div></div>
+    <div class="grp">${a.legal.length ? "Legal now" : (a.info || "No legal action right now")}</div>${legal}${blocked}
+    <div class="grp">Edit (outside the rules, saved as a step)</div>
+    <button role="menuitem" data-say="Sent to GY">Send to GY<span>Like a discard or cost you skip</span></button>
+    <button role="menuitem" data-say="Banished">Banish</button>
+    <button role="menuitem" data-say="Removed">Remove from the game</button>
+    <div class="grp"></div><button role="menuitem" data-say="Card text">Read card text</button>`;
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
+  menu._from = from;
+  menu.querySelector("[role=menuitem]:not([aria-disabled])")?.focus();
+}
+function closeMenu() { if (!menu.hidden) { menu.hidden = true; menu._from?.focus(); } }
+document.addEventListener("contextmenu", (e) => { const b = e.target.closest("[data-card]"); if (!b) return; e.preventDefault(); openMenu(+b.dataset.card, e.clientX, e.clientY, b); });
+// left-click and keyboard open the same menu, so nothing needs right-click only
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-card]");
+  if (b) { const r = b.getBoundingClientRect(); openMenu(+b.dataset.card, r.right + 6, r.top, b); return; }
+  if (!e.target.closest(".menu")) closeMenu();
+});
+menu.addEventListener("keydown", (e) => {
+  const items = [...menu.querySelectorAll("[role=menuitem]")]; const i = items.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+  if (e.key === "Escape") closeMenu();
+});
+
+// ---------- popovers ----------
+const pops = { fmtBtn: "fmtPop", deckBtn: "deckPop", addFg: "fgPop", saveBtn: "savePop" };
+for (const [b, p] of Object.entries(pops)) document.getElementById(b).addEventListener("click", (e) => {
+  e.stopPropagation(); document.querySelectorAll(".pop").forEach((x) => { if (x.id !== p) x.hidden = true; });
+  const el = document.getElementById(p); el.hidden = !el.hidden; document.getElementById(b).setAttribute("aria-expanded", String(!el.hidden));
+  el.querySelector("input,select,button")?.focus();
+});
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close]")) e.target.closest(".pop").hidden = true;
+  else if (!e.target.closest(".pop")) document.querySelectorAll(".pop").forEach((x) => (x.hidden = true));
+  const say = e.target.closest("[data-say]"); if (say) toast(say.dataset.say), closeMenu();
+  const st = e.target.closest("[data-step]"); if (st) { cur = +st.dataset.step; renderSteps(); }
+  const add = e.target.closest("[data-add]"); if (add && !add.disabled) { hand.push(+add.dataset.add); steps.push({ t: `Added ${C[add.dataset.add]} to hand`, c: +add.dataset.add, k: "manual" }); cur = steps.length - 1; renderHand(); renderSteps(); toast("Added to hand as a new step"); }
+  const fb = e.target.closest(".filters button"); if (fb) { document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === fb))); renderResults(); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".pop").forEach((x) => (x.hidden = true)); });
+document.getElementById("q").addEventListener("input", renderResults);
+document.getElementById("seedBtn").addEventListener("click", () => { document.getElementById("seed").textContent = 1 + Math.floor(Math.random() * 99999); toast("New seed: the turn restarts with a new shuffle"); });
+document.getElementById("undo").addEventListener("click", () => { if (cur > 0) { cur--; renderSteps(); } });
+let tt; function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => el.classList.remove("on"), 1600); }
+
+renderMat(); renderHand(); renderSteps(); renderResults();
+</script>
+</body>
+</html>
