@@ -15,7 +15,7 @@ const thumb = (id: number) => `https://images.ygoprodeck.com/images/cards_small/
 // ---------- card data ----------
 let rows = new Map<number, Row>();
 let texts: Record<string, string[]> = {};
-let banlists: { name: string; cards: Record<string, number> }[] = [];
+let banlists: { format: string; name: string; cards: Record<string, number> }[] = [];
 const T = { MONSTER: 0x1, SPELL: 0x2, TRAP: 0x4, FUSION: 0x40, SYNCHRO: 0x2000, TOKEN: 0x4000, XYZ: 0x800000, LINK: 0x4000000, FIELD: 0x80000 };
 const EXTRA_T = T.FUSION | T.SYNCHRO | T.XYZ | T.LINK;
 const nm = (c: number) => rows.get(c)?.[9] ?? `#${c}`;
@@ -567,7 +567,7 @@ function renderSide() {
 }
 
 function renderTop() {
-  $("fmtName").textContent = banlistName || "No banlist";
+  $("fmtName").textContent = fmtLabel();
   const s = work.setup;
   $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}${s.main.refill ? " (1 in, refilled)" : ""}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
   $("seed").textContent = String(s.seed);
@@ -771,9 +771,21 @@ function openPop(html: string, anchor: HTMLElement, mount?: (el: HTMLElement) =>
 }
 function closePop() { pop.hidden = true; }
 
+// format = which game (TCG, OCG…); banlist = the dated list applied within it. Master Duel and Genesys have no list in the data.
+const NO_LIST_FORMATS = ["Master Duel", "Genesys"];
+const listDate = (b: { format: string; name: string }) => b.name.replace(b.format, "").trim();
+const fmtLabel = () => { const b = banlists.find((x) => x.name === banlistName); return b ? `${b.format} – banlist ${listDate(b)}` : "No banlist"; };
+function fmtOptions(fmt: string, sel: string) {
+  const l = banlists.filter((b) => b.format === fmt);
+  return `<option value="">No banlist</option>${l.map((b, i) => `<option value="${esc(b.name)}" ${b.name === sel ? "selected" : ""}>${esc(listDate(b))}${i ? "" : " (latest)"}</option>`).join("")}`;
+}
 function fmtPop() {
-  openPop(`<h3>Format</h3><p>Caps the copies in your Deck and the cards you can add. Your steps are replayed with it.</p>
-    <label for="fmtSel">Banlist</label><select id="fmtSel"><option value="">No banlist</option>${banlists.map((b) => `<option ${b.name === banlistName ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+  const cur = banlists.find((b) => b.name === banlistName)?.format ?? "";
+  const fmts = [...new Set(banlists.map((b) => b.format))];
+  openPop(`<h3>Format</h3><p>The format is the game; the banlist is the dated list applied within it. It caps the copies in your Deck and the cards you can add. Your steps are replayed with it.</p>
+    <span class="lbl">Format</span><div class="seg" id="fmtSeg">${fmts.map((f) => `<button type="button" data-fmt="${esc(f)}" aria-pressed="${f === cur}">${esc(f)}</button>`).join("")}${NO_LIST_FORMATS.map((f) => `<button type="button" disabled title="No banlist data for ${f}: the source (Project Ignis LFLists) has none">${f}</button>`).join("")}</div>
+    <label for="fmtSel">Banlist</label><select id="fmtSel">${fmtOptions(cur, banlistName)}</select>
+    <div class="note">Applied now: ${esc(fmtLabel())}. Master Duel and Genesys (points-based) have no list in the card data yet.</div>
     <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn gold" id="fmtApply">Apply</button></div>`, $("fmtBtn"));
 }
 function deckPop() {
@@ -899,6 +911,10 @@ document.addEventListener("click", async (e) => {
   if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...work.log.flatMap((l) => l.extra ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
   // popovers
   if (b.dataset.close != null) { closePop(); return; }
+  if (b.dataset.fmt) {
+    document.querySelectorAll("#fmtSeg [data-fmt]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const sel = $("fmtSel") as HTMLSelectElement; sel.innerHTML = fmtOptions(b.dataset.fmt, ""); sel.selectedIndex = 1; return;
+  }
   if (b.id === "fmtApply") { banlistName = ($("fmtSel") as HTMLSelectElement).value; await changeSetup(() => {}); return; }
   if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3, region: "TCG", refill: true } : { mode: "list", cards: [] }; deckPop(); return; }
   if (b.dataset.copies) { work.setup.main = { mode: "universal", copies: +b.dataset.copies as 1 | 2 | 3, region: "TCG", refill: true }; deckPop(); return; }

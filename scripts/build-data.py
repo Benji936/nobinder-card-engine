@@ -6,7 +6,7 @@ Outputs (public/data/, git-ignored, regenerated from pinned vendor commits):
   texts.json    { id: [card text, str1..strN] } for display; strN labels effect description aid(id, N-1)
   version.json  vendor commit SHAs (used as cache key)
 
-Only official databases are read: cards.cdb + release-*.cdb (no prerelease, rush, skills, unofficial).
+Databases read: cards.cdb + release-*.cdb + prerelease-*.cdb (no rush, skills, unofficial).
 """
 import glob, json, os, sqlite3, subprocess
 
@@ -19,7 +19,9 @@ def sha(repo):
     return subprocess.check_output(["git", "-C", os.path.join(VENDOR, repo), "rev-parse", "HEAD"], text=True).strip()
 
 cards = {}
-dbs = [os.path.join(VENDOR, "BabelCDB", "cards.cdb")] + sorted(glob.glob(os.path.join(VENDOR, "BabelCDB", "release-*.cdb")))
+# prerelease first so cards.cdb / release-*.cdb win when a card is in both (no rush)
+dbs = sorted(p for p in glob.glob(os.path.join(VENDOR, "BabelCDB", "prerelease-*.cdb")) if "rush" not in p)
+dbs += [os.path.join(VENDOR, "BabelCDB", "cards.cdb")] + sorted(glob.glob(os.path.join(VENDOR, "BabelCDB", "release-*.cdb")))
 for path in dbs:
     con = sqlite3.connect(path)
     for row in con.execute("select d.id, d.alias, d.setcode, d.type, d.atk, d.def, d.level, d.race, d.attribute, t.name, d.ot from datas d join texts t on t.id = d.id"):
