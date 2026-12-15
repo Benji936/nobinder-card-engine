@@ -342,7 +342,7 @@ function renderAsk() {
     default:
       html = bar(p.kind, "No panel for this question yet.", auto);
   }
-  el.innerHTML = viewing + who + html + chain + err;
+  el.innerHTML = viewing + who + html + (p.kind === "SELECT_IDLECMD" || p.kind === "SELECT_CHAIN" ? fxLine() : "") + chain + err;
   el.classList.toggle("big", !!el.querySelector(".cgrid, .acts"));
   const h = document.getElementById("cbAnnounce");
   if (h) combobox(h, "Search a card name", () => true, (c) => answer({ t: "card", code: c }));
@@ -474,9 +474,49 @@ function renderTop() {
   $("combosBtn").textContent = `My combos (${combos.length})`;
 }
 
+// ---------- effects that need Extra Deck monsters the duel doesn't hold ----------
+interface Fx { code: number; description: number; targets: number[] }
+let fx: { key: string; list: Fx[] | null } = { key: "", list: null };
+let fxWorker: Worker | null = null, fxRunning = false;
+const fxActs = (p: Prompt | null): any[] => (!p || p.opponent ? [] : p.kind === "SELECT_IDLECMD" ? p.msg.activates : p.kind === "SELECT_CHAIN" ? p.msg.selects : []);
+/** Starts the check in a second worker when the latest position changed; a running one is dropped (the worker is replaced). */
+function scheduleFx() {
+  if (!st?.prompt || viewAt != null || !work.log.length || work.setup.extra.mode !== "list" || !fxActs(st.prompt).length && st.prompt.kind !== "SELECT_IDLECMD") return;
+  const key = JSON.stringify([effective(work.setup), work.log]);
+  if (fx.key === key) return;
+  fx = { key, list: null };
+  if (fxRunning) { fxWorker?.terminate(); fxWorker = null; }
+  fxWorker ??= new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
+  fxRunning = true;
+  fxWorker.onmessage = (e) => {
+    fxRunning = false;
+    if (fx.key !== key) return;
+    fx.list = e.data.fx ?? [];
+    if (!document.body.classList.contains("busy")) renderAsk();
+  };
+  fxWorker.postMessage({ id: 1, op: "fx", setup: effective(work.setup), log: work.log, have: fxActs(st.prompt).map((a) => `${a.code}|${a.description}`) });
+}
+function fxLine(): string {
+  if (!fx.key || viewAt != null || !st?.prompt || st.prompt.opponent) return "";
+  if (!fx.list) return `<p class="small muted" style="margin-top:8px">Checking effects that use Extra Deck monsters you haven't added…</p>`;
+  if (!fx.list.length) return "";
+  return `<p class="small muted" style="margin-top:8px">These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):</p><ul class="acts">${fx.list.map((f, i) =>
+    `<li><button type="button" class="opt" data-fx="${i}">${img(f.code, 34, 50)}<div><b>${esc(nm(f.code))}</b> <span>${esc(desc(f.description) || "Activate")} · ${f.targets.length} Extra Deck monster(s): ${esc(f.targets.slice(0, 3).map(nm).join(", "))}${f.targets.length > 3 ? "…" : ""}</span></div></button></li>`).join("")}</ul>`;
+}
+async function useFx(f: Fx) {
+  const inDeck = new Set([...(work.setup.extra.mode === "list" ? work.setup.extra.cards : []), ...work.log.flatMap((l) => l.extra ?? [])]);
+  const last = work.log.at(-1)!;
+  last.extra = [...(last.extra ?? []), ...f.targets.filter((c) => !inDeck.has(c))];
+  await rebuild(`Bringing ${f.targets.length} monster(s) into your Extra Deck…`);
+  const p = st?.prompt, i = fxActs(p).findIndex((a) => a.code === f.code && a.description === f.description);
+  if (i >= 0) await answer(p.kind === "SELECT_IDLECMD" ? { t: "idle", action: "activate", index: i } : { t: "index", index: i });
+  else toast(`The engine no longer offers that effect of ${nm(f.code)}. The monsters stay in your Extra Deck.`);
+}
+
 function render() {
   renderTop();
   if (!st) { $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
+  if (!document.body.classList.contains("busy")) scheduleFx();
   computeTargets();
   renderOpp(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide();
   if (!document.body.classList.contains("busy")) busy(null);
@@ -656,6 +696,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
   if (b.dataset.pull) { await pullExtra(+b.dataset.pull); return; }
   // shortcut: effects that pull from the Extra Deck (Spirit Dragon) need the target added by hand; automatic version = replay with every Extra monster on the last entry (~3-6 s) and diff the activations
+  if (b.dataset.fx) { const f = fx.list?.[+b.dataset.fx]; if (f) await useFx(f); return; }
   if (b.dataset.addx) { await pullExtra(+b.dataset.addx, false); return; }
   if (b.dataset.unadd) { closeMenu(); await removeAdded(+b.dataset.unadd); return; }
   if (b.id === "example") { await changeSetup((s) => { s.hand = [...EXAMPLE_HAND]; if (s.extra.mode === "list" && !s.extra.cards.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c)); }, "Loading the example…"); return; }

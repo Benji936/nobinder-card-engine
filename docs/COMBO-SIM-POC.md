@@ -27,8 +27,14 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
   plus every Fusion Monster the format allows (`extra.fusions`, on for new combos; they cost ~0.03 s per idle prompt):
   contact fusions show in the Extra Deck menu, the others only through Fusion Spells and effects. Combos saved before
   keep it off, because the Fusion Monsters change what some cards can do (Mausoleum of White's GY effect) and would cut
-  their steps. Effects that Special Summon a Synchro/Xyz/Link from the Extra Deck (Blue-Eyes Spirit Dragon) need their
-  target added first: the side search adds Extra Deck monsters to the Extra Deck, not as a step.
+  their steps. The side search also adds Extra Deck monsters to the Extra Deck, not as a step.
+- **Effects that use Extra Deck monsters you haven't added** (Blue-Eyes Spirit Dragon: "Special Summon 1 LIGHT Dragon
+  Synchro from your Extra Deck") are found automatically at each "Your move" and "Respond?": a second worker replays
+  the combo with every allowed Extra Deck monster pulled in on the last answer, lists the activations the real duel
+  lacks, and starts each (up to 3) to read the Extra Deck cards it offers. Using one pulls those cards in
+  (`LogEntry.extra`) and activates it. The first check replays the whole combo (~15 s for 37 answers); the worker then
+  keeps a duel at the latest answer, so the next checks take ~1 s. Pulling cards into the last answer invalidates
+  that duel, so the check after a pull is slow again.
   Opening the Extra Deck menu also checks every Extra Deck monster allowed by the format against your current board
   (`possibleSummons` in a separate duel, ~2 s) and lists the ones it could summon. Picking one puts it into the duel's
   Extra Deck (`LogEntry.extra`, not a step) and starts its summon. The check is approximate: face-up monsters in your
