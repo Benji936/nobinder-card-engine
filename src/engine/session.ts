@@ -1,6 +1,6 @@
 // Combo simulator session: one persistent duel that stops at every prompt the user must answer.
 // The response log is the source of truth: undo, branching and crash recovery all rebuild the duel and replay it.
-import { OcgMessageType as M, OcgResponseType as R, OcgHintType, OcgDuelMode, OcgPosition as POS, SelectIdleCMDAction as Idle } from "ocgcore-wasm";
+import { OcgMessageType as M, OcgResponseType as R, OcgHintType, OcgPlayerHintType, OcgDuelMode, OcgPosition as POS, SelectIdleCMDAction as Idle } from "ocgcore-wasm";
 import type { OcgMessage, OcgResponse } from "ocgcore-wasm";
 import { Duel, LOC, TYPE, type EngineEnv } from "./core.ts";
 import { defaultResponse } from "./player.ts";
@@ -139,6 +139,8 @@ export class SimSession {
   private source: number | null = null;
   log: LogEntry[] = [];
   private turns = 0;
+  /** Lingering effects the scripts announce on a player ("You cannot Special Summon from the Extra Deck, except…"): [player, description]. */
+  hints: [number, number][] = [];
 
   constructor(env: EngineEnv, setup: SimSetup) {
     this.env = env;
@@ -225,6 +227,11 @@ export class SimSession {
         else if (m.type === M.CHAIN_SOLVING) this.source = this.chain[m.chain_size - 1] ?? null;
         else if (m.type === M.CHAIN_END) { this.chain = []; this.source = null; }
         else if (m.type === M.RETRY) retry = true;
+        else if (m.type === M.PLAYER_HINT) {
+          const d = Number(m.description);
+          if (m.player_hint === OcgPlayerHintType.DESC_ADD) this.hints = [...this.hints, [m.player, d]];
+          else if (m.player_hint === OcgPlayerHintType.DESC_REMOVE) { const i = this.hints.findIndex(([p, x]) => p === m.player && x === d); if (i >= 0) this.hints = this.hints.filter((_, j) => j !== i); }
+        }
         if (m.type === M.NEW_TURN && ++this.turns > 1) { this.ended = true; break; } // going first: the sim is turn 1 only
         if (EVENT_TYPES.has(m.type)) step.events.push({ name: typeName(m.type), ...plain(m) });
         if (SELECT_TYPES.has(m.type)) prompt = m;
@@ -320,11 +327,11 @@ export class SimSession {
     return {
       prompt: this.prompt, ended: this.ended, diverged: this.diverged, deckSize: { ...this.deckSize },
       pendingActivate: [...this.pendingActivate], hint: this.hint, chain: [...this.chain], source: this.source, turns: this.turns,
-      errors: this.duel.errors.length, refilled: new Map(this.refilled),
+      errors: this.duel.errors.length, refilled: new Map(this.refilled), hints: [...this.hints],
     };
   }
   loadState(st: ReturnType<SimSession["saveState"]>, steps: Step[], log: LogEntry[]) {
-    Object.assign(this, { prompt: st.prompt, ended: st.ended, diverged: st.diverged, deckSize: { ...st.deckSize }, pendingActivate: [...st.pendingActivate], hint: st.hint, chain: [...st.chain], source: st.source, turns: st.turns, refilled: new Map(st.refilled) });
+    Object.assign(this, { prompt: st.prompt, ended: st.ended, diverged: st.diverged, deckSize: { ...st.deckSize }, pendingActivate: [...st.pendingActivate], hint: st.hint, chain: [...st.chain], source: st.source, turns: st.turns, refilled: new Map(st.refilled), hints: [...st.hints] });
     this.duel.errors.length = Math.min(this.duel.errors.length, st.errors);
     this.steps = steps; this.log = log;
   }

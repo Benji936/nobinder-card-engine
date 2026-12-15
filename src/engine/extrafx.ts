@@ -144,3 +144,36 @@ function readTargets(s: SimSession) {
   }
   return { targets: [] as number[], choice };
 }
+
+/**
+ * Every Extra Deck monster the engine would let player 0 Special Summon at this Main Phase: the combo's duel with every
+ * allowed monster pulled in on the last answer (with its summon procedure), read from MSG_SELECT_IDLECMD. The real duel
+ * knows what a rebuilt board loses: locks ("cannot Special Summon from the Extra Deck, except…"), how monsters were
+ * summoned (Salamangreat Almiraj: "1 Normal Summoned monster"), tokens, the Extra Monster Zone, changed Levels.
+ * `at` moves the caller's duel to a log; memory and JS state are put back afterwards. [] when not at a Main Phase.
+ */
+export function extraSummons(env: EngineEnv, setup: SimSetup, log: LogEntry[], at: (log: LogEntry[]) => SimSession): number[] {
+  const ex = setup.extra, heap = heapOf(env);
+  if (ex.mode !== "list" || !heap) return [];
+  const ban = setup.banlist, mask = 0x4802000 | (ex.fusions ? 0 : 0x40);
+  const pool = [...env.db.rows.values()].filter((r) => !r[1] && r[3] & mask && (!ban || (ban[String(r[0])] ?? 3) > 0)).map((r) => r[0]);
+  const read = (s: SimSession) => s.prompt?.kind === "SELECT_IDLECMD" && !s.prompt.opponent
+    ? [...new Set<number>(s.prompt.msg.special_summons.filter((c: any) => c.location === 64).map((c: any) => c.code))] : [];
+  const stubbed = [...noProc]; noProc.clear(); // summon procedures are the point here
+  const put = (m: Uint8Array) => heap().set(m.length <= heap().length ? m : m.subarray(0, heap().length));
+  try {
+    const last = log.at(-1);
+    if (!last) {
+      const mem = heap().slice(); // the worker's own duel shares this memory
+      const s = new SimSession(env, { ...setup, extra: { ...ex, cards: [...ex.cards, ...pool] } });
+      try { return read(s); } finally { s.destroy(); put(mem); }
+    }
+    // as extraEffects: the caller's duel is left at the answers before the last one, restored from memory
+    const s = at(log.slice(0, -1));
+    const mem = heap().slice(), js = s.saveState(), steps = [...s.steps], kept = [...s.log];
+    try {
+      s.answer(last.answer, last.adds, [...(last.extra ?? []), ...pool]);
+      return read(s);
+    } finally { put(mem); s.loadState(js, steps, kept); }
+  } finally { for (const c of stubbed) noProc.add(c); }
+}

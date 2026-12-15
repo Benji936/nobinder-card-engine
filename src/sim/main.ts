@@ -300,6 +300,20 @@ function renderMat() {
   ].join("");
 }
 
+/** Lingering effects on you this turn, as the scripts announce them (EDOPro's player hints): a strip under the opponent bar. */
+function renderLocks() {
+  // the same restriction from two cards (Witness of the Ancient, Synchro Rumble) shows once, with both names
+  const by = new Map<string, number[]>();
+  for (const [p, d] of (st.hints ?? []) as [number, number][]) {
+    if (p !== 0) continue;
+    const t = desc(d).replace(/^Affected by "[^"]*":\s*/, "") || "Restriction", code = Math.floor(d / 2 ** 20);
+    by.set(t, [...new Set([...(by.get(t) ?? []), code])]);
+  }
+  $("table").classList.toggle("locked", by.size > 0);
+  $("locks").innerHTML = by.size ? `<span class="lbl">On you this turn</span><ul>${[...by].map(([t, codes]) =>
+    `<li data-code="${codes[0]}" title="${esc(codes.map(nm).join(", "))}">${img(codes[0], 16, 23)}<span>${esc(t[0].toUpperCase() + t.slice(1))}</span><span class="sr">, from ${esc(codes.map(nm).join(", "))}</span>${codes.length > 1 ? `<small>×${codes.length}</small>` : ""}</li>`).join("")}</ul>` : "";
+}
+
 function renderHand() {
   const H = st.board.players[0].hand;
   $("handLbl").innerHTML = `<b>Hand ${H.length}</b><br>Right-click (or click) a card for its actions`;
@@ -662,7 +676,7 @@ function render() {
   if (!st) { $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
   if (!document.body.classList.contains("busy")) scheduleFx();
   computeTargets();
-  renderOpp(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide(); renderPile();
+  renderOpp(); renderLocks(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide(); renderPile();
   if (!document.body.classList.contains("busy")) busy(null);
 }
 
@@ -716,7 +730,7 @@ function renderPile() {
   const sec = (title: string, body: string) => `<p class="small muted sec">${title}</p>${body}`;
   el.innerHTML = `<div class="row"><p class="q"><b>${PILES[loc]}</b><small>${n.toLocaleString()} card(s)${loc === 16 || loc === 32 ? ", newest first" : ""}</small></p>${all.input}<button type="button" class="btn" id="pileClose">Close</button></div>`
     + (acts.length ? sec("You can act now", `<ul class="cgrid">${acts.map(tile).join("")}</ul>`) : st.prompt?.kind === "SELECT_IDLECMD" ? "" : sec("Answer the engine's question first", ""))
-    + (more ? `<div id="more">${sec("Checking every Extra Deck monster against your board…", "")}</div>` : "")
+    + (more ? `<div id="more">${sec("Checking every Extra Deck monster against the duel…", "")}</div>` : "")
     + (cards.length ? sec(loc === 64 ? "In your Extra Deck" : `All ${cards.length}`, all.grid) : loc === 1 ? sec("Searches and draws come from here. Its order is hidden.", "") : "");
   el.hidden = false;
   if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
@@ -724,14 +738,14 @@ function renderPile() {
 /** Every Extra Deck monster the current board can summon (separate check in the worker), listed under the Extra Deck menu. */
 let summonsMemo: { key: string; r: any } = { key: "", r: null };
 async function moreSummons(have: Set<number>) {
-  const key = JSON.stringify([banlistName, st.board.players]);
-  const r = summonsMemo.key === key ? summonsMemo.r : await new Promise<any>((res) => fxPost({ op: "summons", board: st.board, setup: effective(work.setup) }, res));
+  const log = shownLog(), key = JSON.stringify([effective(work.setup), log]);
+  const r = summonsMemo.key === key ? summonsMemo.r : await new Promise<any>((res) => fxPost({ op: "summons", setup: effective(work.setup), log }, res));
   if (!r.error) summonsMemo = { key, r };
   const host = document.getElementById("more"); if (!host || pileLoc !== 64) return;
   if (r.error) { host.innerHTML = `<p class="small muted sec">Board check failed: ${esc(r.error)}</p>`; return; }
   const f = pileFilter.toLowerCase();
   const codes = [...new Set<number>(r.summons)].filter((c) => !have.has(c) && (!f || nm(c).toLowerCase().includes(f))).sort((a, b) => nm(a).localeCompare(nm(b)));
-  host.innerHTML = `<p class="small muted sec">${codes.length ? `Also summonable with this board (${codes.length}): adds it, then summon it` : f ? "No summonable monster matches the filter" : "No other Extra Deck monster fits this board"}</p>`
+  host.innerHTML = `<p class="small muted sec">${codes.length ? `Also summonable now (${codes.length}): adds it, then summon it` : f ? "No summonable monster matches the filter" : "No other Extra Deck monster can be summoned now"}${(st.hints ?? []).some(([p]: number[]) => p === 0) ? ". The restrictions on you this turn apply." : ""}</p>`
     + (codes.length ? `<ul class="cgrid">${codes.map((c) => tile({ code: c, attr: `data-pull="${c}"`, where: edKind(c), detail: texts[c]?.[0]?.split("\n")[0] ?? "" })).join("")}</ul>` : "");
 }
 document.addEventListener("contextmenu", (e) => {
