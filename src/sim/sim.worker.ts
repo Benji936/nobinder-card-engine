@@ -46,17 +46,18 @@ function state(s: SimSession, ms: number) {
 let latestFx = 0;
 
 self.onmessage = async (ev: MessageEvent) => {
-  const { id, op, setup, answer, log, have, kind, rest } = ev.data as { id: number; op: "start" | "answer" | "replay" | "summons" | "fx" | "remap"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[]; kind?: string; rest?: { answer: Answer; adds?: number[]; extra?: number[]; want: Want }[] };
+  const { id, op, setup, answer, log, have, kind, rest, board } = ev.data as { board?: any; id: number; op: "start" | "answer" | "replay" | "summons" | "fx" | "remap"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[]; kind?: string; rest?: { answer: Answer; adds?: number[]; extra?: number[]; want: Want }[] };
   const t0 = performance.now();
   try {
     env ??= await ready;
     let ok = true;
     if (op === "summons") {
       // every Synchro/Xyz/Link monster the current board could summon (Fusion Monsters are already in the duel), checked in a separate duel (the sim keeps a small Extra Deck for speed)
-      if (!session) throw new Error("no session");
-      const b = session.board(), P = b.players[0];
+      // runs in the effect-check worker with the board sent along, so the duel being played never waits for it
+      if (!board && !session) throw new Error("no session");
+      const b = board ?? session!.board(), P = b.players[0];
       const up = (c: any) => c && c.position & 0x5;
-      const ban = session.setup.banlist;
+      const ban = setup?.banlist ?? session?.setup.banlist;
       const pool = [...env.db.rows.values()].filter((r) => !r[1] && r[3] & 0x4802000 && (!ban || (ban[String(r[0])] ?? 3) > 0)).map((r) => r[0]);
       // the check builds a duel in the same wasm memory: put the memory back after it, the History relies on it
       const heap = heapOf(env), before = history && heap ? heap().slice() : null;

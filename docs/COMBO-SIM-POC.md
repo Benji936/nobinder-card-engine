@@ -110,3 +110,13 @@ summon procedure. The POC offers your own Extra list (default) or all ×1 with a
 - **Remove a step:** ✕ on a step. `src/engine/remap.ts` describes each later answer by the card it chose (`wantOf`) and finds it again on the new prompt (`remap`, tests in `tests/remap.test.ts`); field cards must stay in their zone. The worker's `remap` op replays up to the first answer whose card is no longer offered; the toast says which, and its Undo puts everything back. Added cards move to the answer before, as with undo.
 - **Preview:** hovering (or keyboard-focusing) any card with `data-code` shows a large image and its text beside it; touch keeps using the menu. Cards lift slightly on hover.
 - **Layout:** larger field cards, a crowded hand overlaps, GY and banished piles show images, tokens show their name instead of a broken image.
+
+## Card dialogs and faster checks (2026-12-15)
+
+- **Deck, GY, banished and Extra Deck** open one dialog (`renderPile`), with the same tiles as every card choice: "You can act now" (one action runs on click, several open a small menu), "Also summonable with this board" (Extra Deck: adds it, then you summon it), and every card in the pile, with one filter for all of it. Esc or Close shuts it and focus goes back to the pile.
+- **Effects that need Extra Deck monsters** are listed as the same tiles; the picker opens below them.
+- **Effects check speed** (`src/engine/extrafx.ts`, measured on a 143-answer combo, `scripts/time-fx-warm.ts`):
+  - The fx worker keeps its own duel and History. A check moves it to the answers before the last one, takes a copy of memory, answers with every monster pulled in, and puts memory back afterwards. Further activations restore the copy taken after the pull. Before, every check replayed the whole combo (~38 s) and the main thread killed checks past 8 s, so on a long combo they restarted cold each step.
+  - Pulled-in monsters (not the ones in the duel) load without their Synchro/Xyz/Link Summon procedure (`stubProcedures`): at a Main Phase the engine tested every procedure against the board, 9.3 s → 0.5 s for 1,538 monsters, same activations found. Effects that Synchro/Xyz/Link Summon won't list pulled-in monsters; the board check covers those summons.
+  - Result: a check takes 0.6–2.3 s after the first one (which replays once).
+- **Board summons check** runs in the fx worker with the board sent along (the duel you play never waits for it) and is cached per board.

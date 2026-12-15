@@ -241,3 +241,8 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .noart { display: grid; place-items: center; width: 100%; height: 100%; min-height: 60px; padding: 4px; border-radius: var(--r-s); background: linear-gradient(160deg, #3a4a44, #22302b); border: 1px solid var(--line-2); color: var(--ink); font: 600 11px/1.2 Barlow; text-align: center; }
 .cand .noart { width: 68px; height: 99px; }
+/* the pile dialog sits where card choices do, above them */
+.ask.pile { z-index: 12; border-color: var(--line-2); }
+.ask.pile[hidden] { display: none; }
+.ask .sec { margin: 14px 0 0; }
+.fxpick { margin: 10px 0 4px; padding: 10px; border-radius: var(--r-m); background: var(--zone); border: 1px solid var(--line); }

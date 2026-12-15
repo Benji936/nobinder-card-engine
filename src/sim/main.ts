@@ -20,6 +20,7 @@ const T = { MONSTER: 0x1, SPELL: 0x2, TRAP: 0x4, FUSION: 0x40, SYNCHRO: 0x2000, 
 const EXTRA_T = T.FUSION | T.SYNCHRO | T.XYZ | T.LINK;
 const nm = (c: number) => rows.get(c)?.[9] ?? `#${c}`;
 const typ = (c: number) => rows.get(c)?.[3] ?? 0;
+const edKind = (c: number) => (typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion");
 const kindOf = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? "Extra Deck monster" : "Monster") : typ(c) & T.SPELL ? "Spell" : "Trap");
 const img = (c: number, w = 59, h = 86) => `<img src="${thumb(c)}" alt="" loading="lazy" width="${w}" height="${h}">`;
 const big = (id: number) => `https://images.ygoprodeck.com/images/cards/${id}.jpg`;
@@ -135,7 +136,7 @@ async function answer(a: Answer) {
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; } // acting from an earlier step drops the later ones
   busy("The engine is working…");
   const r = await call({ op: "answer", answer: a });
-  picks = []; upicks = [];
+  picks = []; upicks = []; closePile();
   if (r.error) {
     lastError = r.error === "TIMEOUT" ? "That step did not finish in time and was rolled back." : `Engine error: ${r.error}`;
     busy(null); await rebuild(); return;
@@ -566,18 +567,23 @@ function scheduleFx() {
   const key = JSON.stringify([effective(work.setup), work.log]);
   if (fx.key === key) return;
   fx = { key, list: null, done: false }; fxPicking = -1; fxChosen = [];
-  // the worker keeps a warm duel (a cold one replays the whole combo): only a check stuck for minutes is killed
-  if (fxStarted && Date.now() - fxStarted > 120_000) { fxWorker?.terminate(); fxWorker = null; }
-  fxWorker ??= new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
-  fxStarted = Date.now();
-  const id = Date.now();
-  fxWorker.onmessage = (e) => {
-    if (!e.data.partial) fxStarted = 0;
-    if (fx.key !== key || e.data.id !== id) return;
-    fx.list = e.data.fx ?? fx.list ?? []; fx.done = !e.data.partial;
+  fxPost({ op: "fx", setup: effective(work.setup), log: work.log, have: fxActs(st.prompt).map((a) => `${a.code}|${a.description}`), kind: st.prompt.kind }, (d) => {
+    if (fx.key !== key) return;
+    fx.list = d.fx ?? fx.list ?? []; fx.done = !d.partial;
     if (!document.body.classList.contains("busy")) renderAsk();
-  };
-  fxWorker.postMessage({ id, op: "fx", setup: effective(work.setup), log: work.log, have: fxActs(st.prompt).map((a) => `${a.code}|${a.description}`), kind: st.prompt.kind });
+  });
+}
+/** The second worker (Extra Deck checks). It keeps a warm duel (a cold one replays the whole combo): only a request stuck for minutes kills it. */
+const fxHandlers = new Map<number, (d: any) => void>();
+let fxSeq = 0;
+function fxPost(msg: any, on: (d: any) => void) {
+  if (fxStarted && Date.now() - fxStarted > 120_000) { fxWorker?.terminate(); fxWorker = null; fxHandlers.clear(); }
+  if (!fxWorker) {
+    fxWorker = new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
+    fxWorker.onmessage = (e) => { if (!e.data.partial) { fxStarted = 0; } const h = fxHandlers.get(e.data.id); if (h) { if (!e.data.partial) fxHandlers.delete(e.data.id); h(e.data); } };
+  }
+  const id = ++fxSeq; fxStarted = Date.now(); fxHandlers.set(id, on);
+  fxWorker.postMessage({ id, ...msg });
 }
 function fxLine(): string {
   if (!fx.key || viewAt != null || !st?.prompt || st.prompt.opponent) return "";
@@ -588,8 +594,8 @@ function fxLine(): string {
     : !f.targets.length ? "you pick the Extra Deck monster"
     : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? " (you pick which)" : ""}`;
   const pick = fx.list.some((f) => f.via === "pick");
-  return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="acts">${fx.list.map((f, i) =>
-    `<li><button type="button" class="opt" data-fx="${i}">${img(f.code, 34, 50)}<div><b>${esc(nm(f.code))}</b> <span>${esc(f.via === "pick" ? "Add to this choice" : desc(f.description) || "Activate")} · ${esc(what(f))}</span></div></button>${i === fxPicking ? `<div id="fxPick" style="margin:6px 0 4px 44px"></div>` : ""}</li>`).join("")}</ul>${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
+  return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="cgrid">${fx.list.map((f, i) =>
+    tile({ code: f.code, attr: `data-fx="${i}"`, where: f.via === "pick" ? "Add to this choice" : desc(f.description) || "Activate", detail: what(f), pressed: i === fxPicking })).join("")}</ul>${fxPicking >= 0 ? `<div id="fxPick" class="fxpick"></div>` : ""}${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
 }
 /** The picker for an effect with many (or unknown) targets: only those it offers, or every allowed Extra Deck monster. */
 function mountFxPick() {
@@ -648,7 +654,7 @@ function render() {
   if (!st) { $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
   if (!document.body.classList.contains("busy")) scheduleFx();
   computeTargets();
-  renderOpp(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide();
+  renderOpp(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide(); renderPile();
   if (!document.body.classList.contains("busy")) busy(null);
 }
 
@@ -680,32 +686,45 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
     openMenu(`<div class="mh">${img(c.code, 44, 64)}<div><b>${esc(nm(c.code))}</b><small>${esc(where)}</small></div></div>
       <div class="grp">${os.length ? "You can do this now" : idle ? "No action for this card right now" : "Answer the engine's question first"}</div>${menuItems(os)}
       ${removable ? `<div class="grp">Hand</div><button type="button" role="menuitem" data-unadd="${c.code}"><b>Take it out of your hand</b><span>Removes a copy you added from the search</span></button>` : ""}${cardText(c.code)}`, x, y, el);
-  } else if (el.dataset.pile) {
-    const loc = +el.dataset.pile, P = st.board.players[0];
-    const label = ({ 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" } as Record<number, string>)[loc];
-    const byCard = new Map<string, Offer[]>();
-    for (const o of offersIn(loc)) byCard.set(key(o.card), [...(byCard.get(key(o.card)) ?? []), o]);
-    const byGroup = [...byCard.values()].map((g) => `<div class="grp">${loc === 64 ? `<span class="gimg">${img(g[0].card.code, 30, 44)}</span>` : ""}${esc(nm(g[0].card.code))}</div>${menuItems(g)}`).join("");
-    const cards: any[] = loc === 16 ? P.grave : loc === 32 ? P.banished : [];
-    const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
-    const edCodes: number[] = loc === 64 ? [...new Set<number>(P.extraCodes ?? [])].sort((a, b) => nm(a).localeCompare(nm(b))) : [];
-    const mg = (codes: number[]) => `<ul class="mgrid">${codes.map((c) => `<li data-code="${c}" title="${esc(nm(c))}">${img(c, 44, 64)}<span>${esc(nm(c))}</span></li>`).join("")}</ul>`;
-    const listed = cards.length ? `<div class="grp">All ${cards.length}, newest first</div>${mg(cards.map((c) => c.code).reverse())}`
-      : edCodes.length ? `<div class="grp">In your Extra Deck (${edCodes.length})</div>${mg(edCodes)}` : "";
-    const more = loc === 64 && work.setup.extra.mode === "list" && st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
-    openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)</small></div></div>${byGroup || (more ? "" : `<div class="grp">No action from here right now</div>`)}${more ? `<div id="more"><div class="grp">Checking every Extra Deck monster against your board…</div></div>` : ""}${listed}`, x, y, el);
-    if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
-  }
+  } else if (el.dataset.pile) openPile(+el.dataset.pile);
+}
+
+// ---------- Deck, GY, banished, Extra Deck: the same card dialog as every other choice ----------
+let pileLoc: number | null = null, pileFilter = "";
+const PILES: Record<number, string> = { 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" };
+function openPile(loc: number) { if (pileLoc !== loc) pileFilter = ""; pileLoc = loc; closeMenu(); renderPile(); ($("pile").querySelector("button,input") as HTMLElement | null)?.focus(); }
+function closePile() { if (pileLoc == null) return; const loc = pileLoc; pileLoc = null; $("pile").hidden = true; (document.querySelector(`[data-pile="${loc}"]`) as HTMLElement | null)?.focus(); }
+function renderPile() {
+  const el = $("pile");
+  if (pileLoc == null || !st) { el.hidden = true; return; }
+  const loc = pileLoc, P = st.board.players[0];
+  const byCard = new Map<string, Offer[]>();
+  for (const o of offersIn(loc)) byCard.set(key(o.card), [...(byCard.get(key(o.card)) ?? []), o]);
+  const acts: Tile[] = [...byCard.entries()].map(([k, os]) => ({ code: os[0].card.code, attr: os.length === 1 ? `data-answer='${esc(JSON.stringify(os[0].answer))}'` : `data-pileact="${esc(k)}"`, where: os.length === 1 ? os[0].label : `${os.length} actions`, detail: os.length === 1 ? os[0].detail : "" }));
+  const cards: number[] = loc === 16 ? P.grave.map((c: any) => c.code).reverse() : loc === 32 ? P.banished.map((c: any) => c.code).reverse() : loc === 64 ? [...new Set<number>(P.extraCodes ?? [])].sort((a, b) => nm(a).localeCompare(nm(b))) : [];
+  const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
+  const more = loc === 64 && work.setup.extra.mode === "list" && st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
+  const all = tileGrid(cards.map((c) => ({ code: c, attr: `data-peekonly="1"`, where: loc === 64 ? edKind(c) : "" })), "pf", pileFilter, cards.length);
+  const sec = (title: string, body: string) => `<p class="small muted sec">${title}</p>${body}`;
+  el.innerHTML = `<div class="row"><p class="q"><b>${PILES[loc]}</b><small>${n.toLocaleString()} card(s)${loc === 16 || loc === 32 ? ", newest first" : ""}</small></p>${all.input}<button type="button" class="btn" id="pileClose">Close</button></div>`
+    + (acts.length ? sec("You can act now", `<ul class="cgrid">${acts.map(tile).join("")}</ul>`) : st.prompt?.kind === "SELECT_IDLECMD" ? "" : sec("Answer the engine's question first", ""))
+    + (more ? `<div id="more">${sec("Checking every Extra Deck monster against your board…", "")}</div>` : "")
+    + (cards.length ? sec(loc === 64 ? "In your Extra Deck" : `All ${cards.length}`, all.grid) : loc === 1 ? sec("Searches and draws come from here. Its order is hidden.", "") : "");
+  el.hidden = false;
+  if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
 }
 /** Every Extra Deck monster the current board can summon (separate check in the worker), listed under the Extra Deck menu. */
+let summonsMemo: { key: string; r: any } = { key: "", r: null };
 async function moreSummons(have: Set<number>) {
-  const r = await call({ op: "summons" });
-  const host = document.getElementById("more"); if (!host || menu.hidden) return;
-  if (r.error) { host.innerHTML = `<div class="grp">Board check failed: ${esc(r.error)}</div>`; return; }
-  const codes = [...new Set<number>(r.summons)].filter((c) => !have.has(c)).sort((a, b) => nm(a).localeCompare(nm(b)));
-  host.innerHTML = `<div class="grp">${codes.length ? `Also summonable with this board (${codes.length})` : "No other Extra Deck monster fits this board"}</div>`
-    + codes.map((c) => `<button type="button" role="menuitem" class="legal withimg" data-pull="${c}">${img(c, 30, 44)}<b>${esc(nm(c))}</b><span>${typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion"} · ${esc(texts[c]?.[0]?.split("\n")[0] ?? "")}</span></button>`).join("");
-  const r2 = menu.getBoundingClientRect(); if (r2.bottom > innerHeight - 8) menu.style.top = `${Math.max(8, innerHeight - r2.height - 8)}px`;
+  const key = JSON.stringify([banlistName, st.board.players]);
+  const r = summonsMemo.key === key ? summonsMemo.r : await new Promise<any>((res) => fxPost({ op: "summons", board: st.board, setup: effective(work.setup) }, res));
+  if (!r.error) summonsMemo = { key, r };
+  const host = document.getElementById("more"); if (!host || pileLoc !== 64) return;
+  if (r.error) { host.innerHTML = `<p class="small muted sec">Board check failed: ${esc(r.error)}</p>`; return; }
+  const f = pileFilter.toLowerCase();
+  const codes = [...new Set<number>(r.summons)].filter((c) => !have.has(c) && (!f || nm(c).toLowerCase().includes(f))).sort((a, b) => nm(a).localeCompare(nm(b)));
+  host.innerHTML = `<p class="small muted sec">${codes.length ? `Also summonable with this board (${codes.length}): adds it, then summon it` : f ? "No summonable monster matches the filter" : "No other Extra Deck monster fits this board"}</p>`
+    + (codes.length ? `<ul class="cgrid">${codes.map((c) => tile({ code: c, attr: `data-pull="${c}"`, where: edKind(c), detail: texts[c]?.[0]?.split("\n")[0] ?? "" })).join("")}</ul>` : "");
 }
 document.addEventListener("contextmenu", (e) => {
   const el = (e.target as HTMLElement).closest("[data-card],[data-pile]") as HTMLElement | null;
@@ -821,10 +840,13 @@ function toast(t: string, action?: string, run?: () => void) {
 document.addEventListener("click", async (e) => {
   const t = e.target as HTMLElement;
   const b = t.closest("button") as HTMLButtonElement | null;
-  if (!t.closest(".menu") && !b?.matches("[data-card],[data-pile]")) closeMenu();
+  if (!t.closest(".menu") && !b?.matches("[data-card],[data-pile],[data-pileact]")) closeMenu();
+  if (pileLoc != null && !t.closest("#pile,.menu,[data-pile]")) closePile();
   if (!t.closest(".pop") && !t.closest("#fmtBtn,#deckBtn,#addOpp,#saveBtn,#combosBtn")) closePop();
   if (!b || b.disabled) return;
   if (b.dataset.answer) { closeMenu(); await answer(JSON.parse(b.dataset.answer)); return; }
+  if (b.id === "pileClose") { closePile(); return; }
+  if (b.dataset.pileact) { const os = offersIn(pileLoc!).filter((o) => key(o.card) === b.dataset.pileact); const r = b.getBoundingClientRect(); openMenu(`<div class="grp">${esc(nm(os[0].card.code))}</div>${menuItems(os)}`, r.right + 6, r.top, b); return; }
   if (b.dataset.auto) { await answer({ t: "auto" }); return; }
   if (b.dataset.target) { const z = targets.get(b.dataset.target); if (z) await answer({ t: "places", places: [z] }); return; }
   if (b.dataset.card || b.dataset.pile) { const r = b.getBoundingClientRect(); cardMenu(b, r.right + 6, r.top); return; }
@@ -891,10 +913,11 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
   if (t.id === "q") renderSide();
+  if (t.id === "pf") { const pos = t.selectionStart; pileFilter = t.value; renderPile(); const el = document.getElementById("pf") as HTMLInputElement; el.focus(); el.setSelectionRange(pos, pos); }
   if (t.id === "cf") { const v = t.value, pos = t.selectionStart; renderAsk(); const el = document.getElementById("cf") as HTMLInputElement; el.value = v; el.focus(); el.setSelectionRange(pos, pos); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closePop(); closeMenu(); }
+  if (e.key === "Escape") { if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
 });
 
