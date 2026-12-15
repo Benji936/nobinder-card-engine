@@ -342,6 +342,7 @@ export class SimSession {
       grave: q(p, LOC.GRAVE).filter(Boolean), banished: q(p, LOC.REMOVED).filter(Boolean),
       extraFaceUp: q(p, LOC.EXTRA).filter((c: any) => c && c.position & POS.FACEUP_ATTACK || c?.position & POS.FACEUP_DEFENSE),
       deck: this.duel.count(p, LOC.DECK), extra: this.duel.count(p, LOC.EXTRA),
+      extraCodes: p === 0 ? q(p, LOC.EXTRA).filter(Boolean).map((c: any) => c.code) : [],
     });
     const field = core.duelQueryField(h);
     return { players: [side(0), side(1)], lp: [8000, 8000], chain: plain(field.chain) };

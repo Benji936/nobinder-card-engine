@@ -522,7 +522,7 @@ function fxLine(): string {
   const what = (f: Fx) => f.targets == null ? "reading which Extra Deck monsters it can use…"
     : f.partial ? `you pick the Extra Deck monster (it depends on your choices; e.g. ${f.targets.slice(0, 2).map(nm).join(", ")})`
     : !f.targets.length ? "you pick the Extra Deck monster"
-    : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? (f.via === "activate" ? " (you pick which)" : " (adds them all)") : ""}`;
+    : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? " (you pick which)" : ""}`;
   const pick = fx.list.some((f) => f.via === "pick");
   return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="acts">${fx.list.map((f, i) =>
     `<li><button type="button" class="opt" data-fx="${i}">${img(f.code, 34, 50)}<div><b>${esc(nm(f.code))}</b> <span>${esc(f.via === "pick" ? "Add to this choice" : desc(f.description) || "Activate")} · ${esc(what(f))}</span></div></button>${i === fxPicking ? `<div id="fxPick" style="margin:6px 0 4px 44px"></div>` : ""}</li>`).join("")}</ul>${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
@@ -532,6 +532,7 @@ function mountFxPick() {
   const host = document.getElementById("fxPick"), f = fx.list?.[fxPicking];
   if (!host || !f) return;
   const allow = f.targets?.length && !f.partial ? new Set(f.targets) : null;
+  if (allow && allow.size <= 800) { mountFxGrid(host, f); return; }
   // several can be picked (Witness of the Ancient places up to 3): they are listed, then brought in together
   host.innerHTML = `<div></div><p class="small" style="margin:6px 0 0">${fxChosen.map((c) => `<button type="button" class="chip" data-fxdrop="${c}" aria-label="Remove ${esc(nm(c))}">${esc(nm(c))} ✕</button>`).join(" ")}</p>${fxChosen.length ? `<button type="button" class="btn gold" id="fxGo" style="margin-top:6px">Bring in ${fxChosen.length} and ${f.via === "pick" ? "choose" : "use"}</button>` : ""}`;
   const box = host.firstElementChild as HTMLElement;
@@ -540,12 +541,26 @@ function mountFxPick() {
   document.getElementById("fxGo")?.addEventListener("click", () => pullAndUse(f, fxChosen));
   (box.querySelector("input") as HTMLInputElement).focus();
 }
+/** Every monster the effect offers, with images and a filter: pick any number, then bring in only those. */
+let fxFilter = "";
+function mountFxGrid(host: HTMLElement, f: Fx) {
+  const shown = f.targets!.filter((c) => fxChosen.includes(c) || !fxFilter || nm(c).toLowerCase().includes(fxFilter)).sort((a, b) => nm(a).localeCompare(nm(b)));
+  host.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="sr" for="fxf">Filter</label><input id="fxf" type="search" placeholder="Filter the ${f.targets!.length} monsters" value="${esc(fxFilter)}">
+    <button type="button" class="btn gold" id="fxGo" ${fxChosen.length ? "" : "disabled"}>Bring in ${fxChosen.length || ""} and ${f.via === "pick" ? "choose" : "use"}</button></div>
+    <ul class="cgrid">${shown.slice(0, 120).map((c) => `<li><button type="button" class="cand" data-fxtoggle="${c}" aria-pressed="${fxChosen.includes(c)}">${img(c)}<span>${esc(nm(c))}</span></button></li>`).join("")}</ul>
+    ${shown.length > 120 ? `<p class="small muted">${shown.length - 120} more: type in the filter.</p>` : ""}`;
+  const input = host.querySelector("#fxf") as HTMLInputElement;
+  input.addEventListener("input", () => { const pos = input.selectionStart; fxFilter = input.value.toLowerCase(); mountFxGrid(host, f); const i2 = host.querySelector("#fxf") as HTMLInputElement; i2.focus(); i2.setSelectionRange(pos, pos); });
+  host.querySelectorAll<HTMLElement>("[data-fxtoggle]").forEach((b) => b.addEventListener("click", () => {
+    const c = +b.dataset.fxtoggle!; fxChosen = fxChosen.includes(c) ? fxChosen.filter((x) => x !== c) : [...fxChosen, c]; mountFxGrid(host, f);
+  }));
+  host.querySelector("#fxGo")!.addEventListener("click", () => pullAndUse(f, fxChosen));
+}
 async function useFx(f: Fx, i: number) {
-  // a choice or trigger (Witness of the Ancient: any Synchro) gets every monster it offers, then the engine's own list (with
-  // its filter) is the picker; an activation with hundreds of targets (Nadir Servant: any monster) asks which first
-  const all = f.targets?.length && !f.partial && (f.targets.length <= PULL_ALL || f.via === "pick" || f.via === "trigger");
-  if (all) { await pullAndUse(f, f.targets!); return; }
-  fxPicking = fxPicking === i ? -1 : i; fxChosen = []; renderAsk();
+  // more than a few: you choose which to bring in (all 500 Synchros for Witness of the Ancient made every later answer
+  // 3-40 s: the engine tests each Extra Deck monster's summon at every "your move")
+  if (f.targets?.length && f.targets.length <= PULL_ALL && !f.partial) { await pullAndUse(f, f.targets); return; }
+  fxPicking = fxPicking === i ? -1 : i; fxChosen = []; fxFilter = ""; renderAsk();
 }
 async function pullAndUse(f: Fx, cards: number[]) {
   const inDeck = new Set([...(work.setup.extra.mode === "list" ? work.setup.extra.cards : []), ...work.log.flatMap((l) => l.extra ?? [])]);
@@ -608,10 +623,12 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
     const label = ({ 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" } as Record<number, string>)[loc];
     const byCard = new Map<string, Offer[]>();
     for (const o of offersIn(loc)) byCard.set(key(o.card), [...(byCard.get(key(o.card)) ?? []), o]);
-    const byGroup = [...byCard.values()].map((g) => `<div class="grp">${esc(nm(g[0].card.code))}</div>${menuItems(g)}`).join("");
+    const byGroup = [...byCard.values()].map((g) => `<div class="grp">${loc === 64 ? `<span class="gimg">${img(g[0].card.code, 30, 44)}</span>` : ""}${esc(nm(g[0].card.code))}</div>${menuItems(g)}`).join("");
     const cards: any[] = loc === 16 ? P.grave : loc === 32 ? P.banished : [];
     const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
-    const listed = cards.length ? `<div class="grp">All ${cards.length}</div><div class="text">${cards.map((c) => esc(nm(c.code))).join("\n")}</div>` : "";
+    const edCodes: number[] = loc === 64 ? [...new Set<number>(P.extraCodes ?? [])].sort((a, b) => nm(a).localeCompare(nm(b))) : [];
+    const listed = cards.length ? `<div class="grp">All ${cards.length}</div><div class="text">${cards.map((c) => esc(nm(c.code))).join("\n")}</div>`
+      : edCodes.length ? `<div class="grp">In your Extra Deck (${edCodes.length})</div><ul class="mgrid">${edCodes.map((c) => `<li title="${esc(nm(c))}">${img(c, 44, 64)}<span>${esc(nm(c))}</span></li>`).join("")}</ul>` : "";
     const more = loc === 64 && work.setup.extra.mode === "list" && st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
     openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)</small></div></div>${byGroup || (more ? "" : `<div class="grp">No action from here right now</div>`)}${more ? `<div id="more"><div class="grp">Checking every Extra Deck monster against your board…</div></div>` : ""}${listed}`, x, y, el);
     if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
@@ -624,7 +641,7 @@ async function moreSummons(have: Set<number>) {
   if (r.error) { host.innerHTML = `<div class="grp">Board check failed: ${esc(r.error)}</div>`; return; }
   const codes = [...new Set<number>(r.summons)].filter((c) => !have.has(c)).sort((a, b) => nm(a).localeCompare(nm(b)));
   host.innerHTML = `<div class="grp">${codes.length ? `Also summonable with this board (${codes.length})` : "No other Extra Deck monster fits this board"}</div>`
-    + codes.map((c) => `<button type="button" role="menuitem" class="legal" data-pull="${c}"><b>${esc(nm(c))}</b><span>${typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion"} · ${esc(texts[c]?.[0]?.split("\n")[0] ?? "")}</span></button>`).join("");
+    + codes.map((c) => `<button type="button" role="menuitem" class="legal withimg" data-pull="${c}">${img(c, 30, 44)}<b>${esc(nm(c))}</b><span>${typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion"} · ${esc(texts[c]?.[0]?.split("\n")[0] ?? "")}</span></button>`).join("");
   const r2 = menu.getBoundingClientRect(); if (r2.bottom > innerHeight - 8) menu.style.top = `${Math.max(8, innerHeight - r2.height - 8)}px`;
 }
 document.addEventListener("contextmenu", (e) => {

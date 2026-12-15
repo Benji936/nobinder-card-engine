@@ -63,6 +63,10 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
 - **Extra Deck check also covers triggers and card choices**: an optional trigger the pulled-in monsters would enable
   (Witness of the Ancient summoned with no Synchro to place) is offered and answered "yes" after the pull; a card choice
   that would list more Extra Deck monsters (Witness placing up to 3 Synchros) offers them, several can be picked.
+- Many targets (more than 30) open a grid of the monsters (images, filter, pick any number) and only the chosen ones are
+  added. Adding all 502 Synchros for Witness of the Ancient made each later answer take 3-46 s: at every "your move" the
+  engine tests the summon of every Extra Deck monster against the field.
+- The Extra Deck menu shows its monsters as images (board `extraCodes`), and the board-check list has thumbnails.
 - Undo bug fixed: a seek now always writes the recorded copy back first. Board queries after recording change ~30
   words, and XOR-ing deltas on top of them corrupted the duel ("memory access out of bounds", intermittent).
 - **Speed of one answer** is the engine's own work over the universal Deck (~36k cards at ×3): 0.2-1.7 s. ×1 would be
