@@ -1,15 +1,17 @@
 /// <reference lib="webworker" />
-// Combo simulator worker: owns one live SimSession (and a warm spare for undo). Same-origin only, used by sim.html.
+// Combo simulator worker: owns one live SimSession and its History (undo/back/add by restoring engine memory, see
+// history.ts). A second instance runs the Extra Deck effect check (op "fx"). Same-origin only, used by sim.html.
 import wasmUrl from "ocgcore-wasm/lib/ocgcore.sync.wasm?url";
 import { CardDB, loadEngine, type EngineEnv } from "../engine/core.ts";
 import { SimSession, type Answer, type LogEntry, type SimSetup } from "../engine/session.ts";
 import { possibleSummons } from "../engine/summons.ts";
 import { extraEffects, type Mirror } from "../engine/extrafx.ts";
+import { History, heapOf } from "../engine/history.ts";
 
 const DATA = `${import.meta.env.BASE_URL}data/`;
 let env: EngineEnv | null = null;
 let session: SimSession | null = null;
-let spare: { key: string; s: SimSession } | null = null;
+let history: History | null = null, sessionKey = "";
 
 async function init(): Promise<EngineEnv> {
   const version = await (await fetch(`${DATA}version.json`, { cache: "no-cache" })).json();
@@ -25,11 +27,7 @@ const ready = init();
 
 const keyOf = (setup: SimSetup) => JSON.stringify(setup);
 
-/** A fresh session at step 0: the spare if it matches, else built now. */
-function fresh(setup: SimSetup): SimSession {
-  if (spare && spare.key === keyOf(setup)) { const s = spare.s; spare = null; return s; }
-  return new SimSession(env!, setup);
-}
+const fresh = (setup: SimSetup) => new SimSession(env!, setup);
 
 function state(s: SimSession, ms: number) {
   return {
@@ -57,6 +55,8 @@ self.onmessage = async (ev: MessageEvent) => {
       const up = (c: any) => c && c.position & 0x5;
       const ban = session.setup.banlist;
       const pool = [...env.db.rows.values()].filter((r) => !r[1] && r[3] & 0x4802000 && (!ban || (ban[String(r[0])] ?? 3) > 0)).map((r) => r[0]);
+      // the check builds a duel in the same wasm memory: put the memory back after it, the History relies on it
+      const heap = heapOf(env), before = history && heap ? heap().slice() : null;
       const r = possibleSummons(env, P.monsters.filter(up).slice(0, 5).map((c: any) => c.code), {
         pool, opponentField: b.players[1].monsters.filter(up).map((c: any) => c.code),
         spellTrap: P.spells.slice(0, 5).map((c: any, seq: number) => (up(c) ? { code: c.code, seq } : null)).filter(Boolean) as any,
@@ -64,6 +64,7 @@ self.onmessage = async (ev: MessageEvent) => {
         hand: P.hand.map((c: any) => c.code).filter((c: number) => !(env!.db.get(c)![3] & 1)),
         grave: P.grave.map((c: any) => c.code).filter((c: number) => !(env!.db.get(c)![3] & 1)),
       });
+      if (before) heap!().set(before);
       postMessage({ id, ok: true, summons: r.results.map((x) => x.code), ms: Math.round(r.timing.totalMs) });
       return;
     }
@@ -84,17 +85,31 @@ self.onmessage = async (ev: MessageEvent) => {
       return;
     }
     if (op === "start" || op === "replay") {
-      session?.destroy();
-      session = fresh(setup!);
-      if (op === "replay") session.replay(log ?? []);
+      const key = keyOf(setup!), L = log ?? [];
+      let done = false;
+      if (session && history && key === sessionKey) {
+        // same setup: move the duel to the longest prefix it already played, then play only what differs
+        const k = history.common(L);
+        if (history.seek(session, k)) {
+          session.diverged = null;
+          session.replay(L, k, () => history!.answered(session!, true));
+          done = true;
+        } else console.warn("History: the restored duel differs from the recorded one; rebuilding it");
+      }
+      if (!done) {
+        session?.destroy(); history = null;
+        session = fresh(setup!); sessionKey = key;
+        const heap = heapOf(env);
+        if (heap) history = new History(heap, session);
+        // every 4th answer is recorded: a later seek plays at most 3 answers from the nearest one
+        session.replay(L, 0, (n) => history?.answered(session!, n % 4 === 0 || n === L.length));
+      }
+      postMessage({ id, ok, state: state(session!, performance.now() - t0) });
     } else {
       if (!session) throw new Error("no session");
       ok = session.answer(answer!);
-    }
-    postMessage({ id, ok, state: state(session, performance.now() - t0) });
-    // warm spare for the next undo/branch: built while the user reads the board
-    if (!spare || spare.key !== keyOf(session.setup)) {
-      setTimeout(() => { if (session && (!spare || spare.key !== keyOf(session.setup))) { spare?.s.destroy(); spare = { key: keyOf(session.setup), s: new SimSession(env!, session.setup) }; } }, 50);
+      postMessage({ id, ok, state: state(session, performance.now() - t0) });
+      if (ok) history?.answered(session, true); // after the reply: off the user's wait
     }
   } catch (e: any) {
     postMessage({ id, error: String(e?.message ?? e) });

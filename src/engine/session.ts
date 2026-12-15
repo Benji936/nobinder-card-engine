@@ -22,7 +22,8 @@ export interface SimSetup {
     activate: number[];
   };
   /** Main Deck: every Main Deck card (copies each, capped by the banlist) or a list (a real deck). */
-  main: { mode: "universal"; copies: 1 | 2 | 3 } | { mode: "list"; cards: number[] };
+  /** `region`: only cards released there (cards.json `ot`: 1 OCG, 2 TCG, 3 both), so a TCG format has no OCG-only card. */
+  main: { mode: "universal"; copies: 1 | 2 | 3; region?: "TCG" | "OCG" } | { mode: "list"; cards: number[] };
   /**
    * Extra Deck: every Extra Deck monster once, or a list. Every idle prompt evaluates every Extra card's summon
    * procedure: measured ~1.8 s per idle prompt with all 2,175 (×1), minutes with ×3 (scripts/spike-sim.ts).
@@ -134,7 +135,7 @@ export class SimSession {
   private hint: number | null = null;
   private chain: number[] = [];
   private source: number | null = null;
-  private log: LogEntry[] = [];
+  log: LogEntry[] = [];
   private turns = 0;
 
   constructor(env: EngineEnv, setup: SimSetup) {
@@ -171,7 +172,8 @@ export class SimSession {
     // Deck. With `top`, shuffling is off and the Deck keeps insertion order: the last card added is the top card.
     const main: number[] = [], extra: number[] = [];
     if (s.main.mode === "universal") {
-      for (const c of catalogueFor(this.env, "DECK")) for (let i = Math.min(s.main.copies, this.allowed(c, used)); i > 0; i--) main.push(c);
+      const ot = s.main.region === "TCG" ? 2 : s.main.region === "OCG" ? 1 : 3;
+      for (const c of catalogueFor(this.env, "DECK")) if (this.env.db.get(c)![10] & ot) for (let i = Math.min(s.main.copies, this.allowed(c, used)); i > 0; i--) main.push(c);
     } else {
       // a real deck: the hand and board come out of it when it holds them
       main.push(...s.main.cards);
@@ -280,13 +282,28 @@ export class SimSession {
   }
 
   /** Replay a log on this (fresh) session. Stops at the first prompt that differs from the recorded one. */
-  replay(log: LogEntry[]) {
-    for (let i = 0; i < log.length; i++) {
+  replay(log: LogEntry[], from = 0, after?: (i: number) => void) {
+    for (let i = from; i < log.length; i++) {
       if (!this.prompt) { this.diverged = { at: i, expected: log[i].sig, got: "duel ended" }; return; }
       const got = promptSignature(this.prompt);
       if (got !== log[i].sig) { this.diverged = { at: i, expected: log[i].sig, got }; return; }
       this.answer(log[i].answer, log[i].adds, log[i].extra);
+      after?.(i + 1);
     }
+  }
+
+  /** The JS side of the duel's state (the engine side lives in wasm memory: see history.ts). Steps and log are not in it. */
+  saveState() {
+    return {
+      prompt: this.prompt, ended: this.ended, diverged: this.diverged, deckSize: { ...this.deckSize },
+      pendingActivate: [...this.pendingActivate], hint: this.hint, chain: [...this.chain], source: this.source, turns: this.turns,
+      errors: this.duel.errors.length,
+    };
+  }
+  loadState(st: ReturnType<SimSession["saveState"]>, steps: Step[], log: LogEntry[]) {
+    Object.assign(this, { prompt: st.prompt, ended: st.ended, diverged: st.diverged, deckSize: { ...st.deckSize }, pendingActivate: [...st.pendingActivate], hint: st.hint, chain: [...st.chain], source: st.source, turns: st.turns });
+    this.duel.errors.length = Math.min(this.duel.errors.length, st.errors);
+    this.steps = steps; this.log = log;
   }
 
   getLog(): LogEntry[] { return this.log.map((l) => ({ ...l })); }

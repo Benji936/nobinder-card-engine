@@ -2,6 +2,7 @@
 // Card actions open from a right-click (or click) menu. The engine runs in sim.worker.ts.
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
+import { capture, play } from "./anim.ts";
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
 interface Combo { id: string; name: string; setup: SimSetup; log: LogEntry[]; updated: number }
@@ -56,7 +57,7 @@ const PHASE: Record<number, string> = { 1: "Draw Phase", 2: "Standby Phase", 4: 
 const STORE = "nbsim.v2";
 const newSetup = (): SimSetup => ({
   seed: 1 + Math.floor(Math.random() * 99999), hand: [], field: [], grave: [], banished: [], opponent: { field: [], activate: [] },
-  main: { mode: "universal", copies: 3 }, extra: { mode: "list", cards: [], fusions: true }, banlist: null, top: [],
+  main: { mode: "universal", copies: 3, region: "TCG" }, extra: { mode: "list", cards: [], fusions: true }, banlist: null, top: [],
 });
 const EXAMPLE_HAND = [9674034, 80845034, 60764609, 24224830, 89023486];
 const EXAMPLE_EXTRA = [58071334, 2463794, 49867899, 46640168, 82135803, 2772337, 65741786, 29301450, 86066372];
@@ -102,7 +103,9 @@ function busy(text: string | null) {
   const s = $("status"); s.classList.toggle("work", !!text);
   s.textContent = text ?? (st ? `last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s · Deck ${st.deckSize.main.toLocaleString()}` : "");
 }
-const effective = (s: SimSetup): SimSetup => ({ ...s, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
+// new combos (main.region set) only get cards released in the format's region; older ones keep their Deck so their steps replay
+const regionOf = () => (/\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
+const effective = (s: SimSetup): SimSetup => ({ ...s, main: s.main.mode === "universal" && s.main.region ? { ...s.main, region: regionOf() } : s.main, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
 const shownLog = () => (viewAt == null ? work.log : work.log.slice(0, viewAt));
 
 /** Rebuild the duel from the setup and the log (or the part of it being looked at). */
@@ -123,6 +126,7 @@ async function answer(a: Answer) {
   const p: Prompt | null = st?.prompt;
   // cancelling a summon/activation before it starts leaves nothing to keep: drop the whole action
   if (viewAt == null && p?.kind === "SELECT_UNSELECT_CARD" && a.t === "index" && a.index == null && !p.msg.can_finish) { await undo(); return; }
+  const from = viewAt == null ? st.steps.length : -1; // the steps this answer adds start here
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; } // acting from an earlier step drops the later ones
   busy("The engine is working…");
   const r = await call({ op: "answer", answer: a });
@@ -131,9 +135,13 @@ async function answer(a: Answer) {
     lastError = r.error === "TIMEOUT" ? "That step did not finish in time and was rolled back." : `Engine error: ${r.error}`;
     busy(null); await rebuild(); return;
   }
+  // what this answer did, animated: rects are read from the board still on screen, then the new one is drawn
+  const events = from >= 0 ? r.state.steps.slice(from).flatMap((x: any) => x.events) : [];
+  const rects = capture(events);
   st = r.state; fullSteps = st.steps;
   lastError = r.ok ? "" : "The engine refused that answer. Choose again.";
   work.log = st.log; work.updated = Date.now(); save(); busy(null); render();
+  play(events, rects, (c) => img(c));
 }
 
 /** Put a card in your hand without making a step: it rides on the last answer (or the starting hand) and is replayed. */
@@ -217,9 +225,9 @@ function renderMat() {
   const P = st.board.players[0];
   const zone = (loc: 4 | 8, sq: number, label: string, cls = "") => {
     const c = (loc === 4 ? P.monsters : P.spells)[sq], k = `0.${loc}.${sq}`;
-    if (targets.has(k) && !c) return `<button type="button" class="z target ${cls}" data-target="${k}" aria-label="Choose ${label}">${label}</button>`;
-    if (c) return `<div class="z ${cls}">${cardBtn(c, k, targets.has(k) ? "target" : "")}</div>`;
-    return `<div class="z ${cls}">${label}</div>`;
+    if (targets.has(k) && !c) return `<button type="button" class="z target ${cls}" data-z="${k}" data-target="${k}" aria-label="Choose ${label}">${label}</button>`;
+    if (c) return `<div class="z ${cls}" data-z="${k}">${cardBtn(c, k, targets.has(k) ? "target" : "")}</div>`;
+    return `<div class="z ${cls}" data-z="${k}">${label}</div>`;
   };
   const pile = (loc: number, label: string, cards: any[] | null, n: number) => {
     const act = offersIn(loc).length ? " act" : "";
@@ -736,7 +744,7 @@ document.addEventListener("click", async (e) => {
   // popovers
   if (b.dataset.close != null) { closePop(); return; }
   if (b.id === "fmtApply") { banlistName = ($("fmtSel") as HTMLSelectElement).value; await changeSetup(() => {}); return; }
-  if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3 } : { mode: "list", cards: [] }; deckPop(); return; }
+  if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3, region: "TCG" } : { mode: "list", cards: [] }; deckPop(); return; }
   if (b.dataset.copies) { work.setup.main = { mode: "universal", copies: +b.dataset.copies as 1 | 2 | 3 }; deckPop(); return; }
   if (b.dataset.extra) { work.setup.extra = b.dataset.extra === "all" ? { mode: "all" } : { mode: "list", cards: [], fusions: true }; deckPop(); return; }
   if (b.dataset.rmextra) { (work.setup.extra as any).cards.splice(+b.dataset.rmextra, 1); deckPop(); return; }

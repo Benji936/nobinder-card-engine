@@ -45,6 +45,21 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
   Extra Deck (`LogEntry.extra`, not a step) and starts its summon. The check is approximate: face-up monsters in your
   Main Monster Zones (first 5), face-up Spells/Traps, non-monsters in hand and GY, their face-up monsters; it ignores
   positions, zones and Link arrows, so the real summon can still be refused (the card then stays in your Extra Deck).
+- **Undo, going back to a step, adding a card** don't replay the combo: the whole engine state (OCGCore + Lua) is in
+  the wasm memory, and `src/engine/history.ts` keeps one copy of it plus, between recorded answers, a sparse XOR delta
+  of the words that changed (usually < 2 MB per answer; a Lua garbage collection can touch ~60 MB once; deltas are
+  capped at 300 MB, the oldest go first). The worker's replay op moves the duel to the longest prefix it already played
+  and plays only what differs: undo ~0.1-0.8 s (was the whole replay, ~10-15 s for 37 answers); adding a card = one
+  answer. A setup change (seed, format, Deck, opponent) still builds a new duel. After each move the restored board is
+  hashed against the recorded one; a mismatch rebuilds (console warning). `scripts/probe-history.ts` checks 10 moves
+  against fresh replays. Relies on ocgcore-wasm 0.1.7 internals (`Symbol.for("OcgCoreInternal")`): without them it
+  falls back to replaying.
+- **Animations** (`src/sim/anim.ts`), only after an answer: each card that moved flies from its old place to its new
+  one (greyed to the GY, fading when banished, shrinking back into the Deck/Extra Deck), summons flash their zone,
+  activations pulse the card, flips and Sets turn. Faster when one answer moves many cards; off with reduced motion.
+- **Speed of one answer** is the engine's own work over the universal Deck (~36k cards at ×3): 0.2-1.7 s. ×1 would be
+  ~4× faster but loses searching a second copy. New combos only get cards released in the format's region (no
+  OCG-only card in TCG; Worlds keeps both).
 - **Steps** along the bottom: a step is one game action (summon, activation, chain response, trigger used, end of
   turn); zones, positions, chosen cards and passes fold into it. Cancelling an action before it starts drops it. click one to look at the board there; acting from it drops the later steps. Undo
   (Ctrl+Z) keeps cards you added. "Save as combo" / "My combos" store everything in localStorage (`nbsim.v2`).
