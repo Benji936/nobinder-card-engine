@@ -5,7 +5,7 @@ import wasmUrl from "ocgcore-wasm/lib/ocgcore.sync.wasm?url";
 import { CardDB, loadEngine, type EngineEnv } from "../engine/core.ts";
 import { SimSession, type Answer, type LogEntry, type SimSetup } from "../engine/session.ts";
 import { possibleSummons } from "../engine/summons.ts";
-import { extraEffects, type Mirror } from "../engine/extrafx.ts";
+import { extraEffects, stubProcedures } from "../engine/extrafx.ts";
 import { History, heapOf } from "../engine/history.ts";
 import { remap, type Want } from "../engine/remap.ts";
 
@@ -22,7 +22,9 @@ async function init(): Promise<EngineEnv> {
     json(`${DATA}cards.json`), json(`${DATA}scripts.json`) as Promise<Record<string, string>>,
     (async () => { let r = await cache.match(wasmUrl); if (!r) { r = await fetch(wasmUrl); await cache.put(wasmUrl, r.clone()); } return r.arrayBuffer(); })(),
   ]);
-  return loadEngine(wasm, new CardDB(rows), (n) => scripts[n] ?? null);
+  const env = await loadEngine(wasm, new CardDB(rows), (n) => scripts[n] ?? null);
+  stubProcedures(env); // only acts during an Extra Deck effect check: duels keep the reader they start with
+  return env;
 }
 const ready = init();
 
@@ -39,8 +41,8 @@ function state(s: SimSession, ms: number) {
   };
 }
 
-// the check for effects that need Extra Deck monsters runs in a second instance of this worker (src/engine/extrafx.ts)
-const holder: { mirror: Mirror | null } = { mirror: null };
+// the check for effects that need Extra Deck monsters runs in a second instance of this worker (src/engine/extrafx.ts),
+// on that instance's own duel and History: each check moves it to the log, then puts it back
 let latestFx = 0;
 
 self.onmessage = async (ev: MessageEvent) => {
@@ -72,17 +74,14 @@ self.onmessage = async (ev: MessageEvent) => {
     if (op === "fx") {
       // a newer request supersedes this one between activations; the main thread no longer kills the worker
       latestFx = id;
-      const key = keyOf(setup!);
       const fx = await extraEffects(env, setup!, log!, have!, {
-        holder, key, fresh,
+        at: (L) => { goTo(setup!, L); return session!; },
         progress: (f) => { if (latestFx === id) postMessage({ id, partial: true, fx: f }); },
         stale: () => latestFx !== id,
         yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
       }, kind);
       if (latestFx !== id) return;
       postMessage({ id, ok: true, fx });
-      // most of a check is the replay: replay this log now, while the user reads the board, so the next check only plays the new answers
-      setTimeout(() => { if (latestFx !== id) return; holder.mirror?.s.destroy(); const s = fresh(setup!); s.replay(log!); holder.mirror = { key, log: log!, s }; }, 50);
       return;
     }
     if (op === "remap") {

@@ -566,8 +566,8 @@ function scheduleFx() {
   const key = JSON.stringify([effective(work.setup), work.log]);
   if (fx.key === key) return;
   fx = { key, list: null, done: false }; fxPicking = -1; fxChosen = [];
-  // a check stuck in one long activation (OCGCore can't be interrupted) is killed; a short one finishes and keeps its warm duel
-  if (fxStarted && Date.now() - fxStarted > 8000) { fxWorker?.terminate(); fxWorker = null; }
+  // the worker keeps a warm duel (a cold one replays the whole combo): only a check stuck for minutes is killed
+  if (fxStarted && Date.now() - fxStarted > 120_000) { fxWorker?.terminate(); fxWorker = null; }
   fxWorker ??= new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
   fxStarted = Date.now();
   const id = Date.now();
