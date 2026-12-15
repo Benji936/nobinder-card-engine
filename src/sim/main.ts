@@ -3,6 +3,7 @@
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, play } from "./anim.ts";
+import { wantOf } from "../engine/remap.ts";
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
 interface Combo { id: string; name: string; setup: SimSetup; log: LogEntry[]; updated: number }
@@ -21,6 +22,7 @@ const nm = (c: number) => rows.get(c)?.[9] ?? `#${c}`;
 const typ = (c: number) => rows.get(c)?.[3] ?? 0;
 const kindOf = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? "Extra Deck monster" : "Monster") : typ(c) & T.SPELL ? "Spell" : "Trap");
 const img = (c: number, w = 59, h = 86) => `<img src="${thumb(c)}" alt="" loading="lazy" width="${w}" height="${h}">`;
+const big = (id: number) => `https://images.ygoprodeck.com/images/cards/${id}.jpg`;
 
 const SYS: Record<number, string> = {
   500: "Choose the monster(s) to Tribute", 501: "Choose the card(s) to discard", 502: "Choose the card(s) to destroy", 503: "Choose the card(s) to banish",
@@ -68,6 +70,9 @@ let st: any = null; // worker state for the step being shown
 let fullSteps: any[] = []; // steps of the whole log (kept while looking at an earlier step)
 let viewAt: number | null = null; // looking at step N (log.slice(0, N)); null = latest
 let picks: number[] = [];
+/** Cards chosen in a one-at-a-time choice (Witness of the Ancient) before they are sent, by `code@loc.seq`. */
+let upicks: string[] = [];
+const ukey = (c: any) => (c.location === 64 ? `${c.code}@64` : `${c.code}@${c.location}.${c.sequence}`);
 let lastError = "";
 let targets = new Map<string, any>();
 
@@ -113,7 +118,7 @@ async function rebuild(note = "Rebuilding the duel…") {
   busy(note);
   const r = await call({ op: "replay", setup: effective(work.setup), log: shownLog() });
   if (r.error) { lastError = r.error === "TIMEOUT" ? "The engine did not answer in time and was restarted." : `Engine error: ${r.error}`; busy(null); render(); return; }
-  st = r.state; lastError = "";
+  st = r.state; lastError = ""; picks = []; upicks = [];
   if (st.diverged) {
     lastError = `Your steps stop at step ${st.diverged.at + 1}: with this change the engine asks something else there.`;
     work.log = st.log; viewAt = null;
@@ -130,7 +135,7 @@ async function answer(a: Answer) {
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; } // acting from an earlier step drops the later ones
   busy("The engine is working…");
   const r = await call({ op: "answer", answer: a });
-  picks = [];
+  picks = []; upicks = [];
   if (r.error) {
     lastError = r.error === "TIMEOUT" ? "That step did not finish in time and was rolled back." : `Engine error: ${r.error}`;
     busy(null); await rebuild(); return;
@@ -175,6 +180,18 @@ async function pullExtra(c: number, summon = true) {
 }
 const addedCodes = () => [...work.setup.hand, ...work.log.flatMap((l) => l.adds ?? [])];
 
+async function sendUpicks() {
+  const first = st.prompt, keys = [...upicks];
+  const same = (q: any) => q?.kind === "SELECT_UNSELECT_CARD" && q.source === first.source && q.hint === first.hint && q.msg.max === first.msg.max;
+  for (const k of keys) {
+    const q = st.prompt; if (!same(q)) break;
+    const i = q.msg.select_cards.findIndex((c: any) => ukey(c) === k);
+    if (i < 0) { upicks = []; lastError = `${nm(+k.split("@")[0])} can't be chosen together with the cards before it. Choose again.`; renderAsk(); return; }
+    await answer({ t: "index", index: i });
+  }
+  if (same(st.prompt) && st.prompt.msg.can_finish) await answer({ t: "index", index: null });
+}
+
 async function undo() {
   const base = viewAt ?? work.log.length;
   const g = groups(fullSteps).filter((x) => x.start <= base).at(-1);
@@ -187,6 +204,38 @@ async function undo() {
   if (pulled.length) { const prev = log.at(-1); if (prev) prev.extra = [...(prev.extra ?? []), ...pulled]; else if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...pulled); }
   work.log = log; viewAt = null;
   await rebuild("Undoing…");
+}
+
+/**
+ * Take one step out of the middle of the combo. The answers after it are matched again by the card they chose (src/engine/
+ * remap.ts): they are kept up to the first one whose card the engine no longer offers. Undo from the message puts it back.
+ */
+async function removeStep(n: number) {
+  const gs = groups(fullSteps), g = gs[n];
+  if (!g || !n) return;
+  const prev = { log: structuredClone(work.log), setup: structuredClone(work.setup) };
+  const full = work.log, keep = full.slice(0, g.start - 1).map((l) => ({ ...l })), later = full.slice(g.end);
+  // cards you added stay: they move to the answer before, as with undo
+  const moveOn = (ls: LogEntry[]) => {
+    const adds = ls.flatMap((l) => l.adds ?? []), extra = ls.flatMap((l) => l.extra ?? []), last = keep.at(-1);
+    if (last) { if (adds.length) last.adds = [...(last.adds ?? []), ...adds]; if (extra.length) last.extra = [...(last.extra ?? []), ...extra]; }
+    else { work.setup.hand.push(...adds); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...extra); }
+  };
+  moveOn(full.slice(g.start - 1, g.end));
+  const rest = later.map((l, j) => ({ answer: l.answer, adds: l.adds, extra: l.extra, want: wantOf(fullSteps[g.end + 1 + j].prompt, l.answer) }));
+  viewAt = null; busy(`Removing step ${n}…`);
+  const r = await call({ op: "remap", setup: effective(work.setup), log: keep, rest });
+  if (r.error) { work.log = prev.log; work.setup = prev.setup; busy(null); await rebuild(); lastError = `Couldn't remove step ${n}: ${r.error}`; renderAsk(); return; }
+  let note = `Step ${n} removed.`;
+  if (r.kept < rest.length) {
+    const w: any = rest[r.kept].want, k = w.idle ?? w.one ?? w.many?.[0];
+    const lost = gs.filter((x) => x.start - 1 >= g.end + r.kept).length;
+    note += ` The last ${lost} step(s) were dropped${k ? `: ${nm(k.code)} is no longer offered there` : ": the engine asks something else there"}.`;
+    keep.length = 0; keep.push(...r.state.log);
+    moveOn(later.slice(r.kept));
+    work.log = keep; busy(null); await rebuild();
+  } else { st = r.state; work.log = st.log; fullSteps = st.steps; picks = []; upicks = []; lastError = ""; work.updated = Date.now(); save(); busy(null); render(); }
+  toast(note, "Undo", async () => { work.log = prev.log; work.setup = prev.setup; viewAt = null; await rebuild("Putting the step back…"); });
 }
 
 /** Setup changes (format, deck, seed, opponent cards) keep your steps and replay them. */
@@ -218,7 +267,7 @@ function cardBtn(c: any, k: string, extraCls = "") {
   const face = (loc === 4 || loc === 8) && c.position & 0xA; // face-down on the field (hand cards report face-down too)
   const def = c.position & 0xC && loc === 4;
   const stat = loc === 4 && !face && c.attack != null ? `<span class="stat">${c.attack}${typeof c.link === "number" && c.link ? ` · L${c.link}` : typeof c.defense === "number" ? `/${c.defense}` : ""}</span>` : "";
-  return `<button type="button" class="cardbtn${act}${face ? " fd" : ""}${def ? " def" : ""} ${extraCls}" data-card="${k}" aria-haspopup="menu" aria-label="${esc(nm(c.code))}${face ? " (face-down)" : ""}${act ? ", has actions" : ""}">${img(c.code)}${c.overlayCards?.length ? `<b class="ov">${c.overlayCards.length}</b>` : ""}${stat}</button>`;
+  return `<button type="button" class="cardbtn${act}${face ? " fd" : ""}${def ? " def" : ""} ${extraCls}" data-card="${k}" data-code="${c.code}" aria-haspopup="menu" aria-label="${esc(nm(c.code))}${face ? " (face-down)" : ""}${act ? ", has actions" : ""}">${img(c.code)}${c.overlayCards?.length ? `<b class="ov">${c.overlayCards.length}</b>` : ""}${stat}</button>`;
 }
 
 function renderMat() {
@@ -233,7 +282,7 @@ function renderMat() {
     const act = offersIn(loc).length ? " act" : "";
     const top = cards?.at(-1);
     const face = top ? img(top.code) : n && !cards ? `<span class="back"></span>` : `<span>${label}</span>`;
-    return `<div class="z pile"><button type="button" class="cardbtn${act}${n ? "" : " empty"}" data-pile="${loc}" aria-haspopup="menu" aria-label="${label}, ${n} card(s)${act ? ", has actions" : ""}">${face}</button>${n ? `<span class="n">${n.toLocaleString()}</span>` : ""}</div>`;
+    return `<div class="z pile"><button type="button" class="cardbtn${act}${n ? "" : " empty"}" data-pile="${loc}"${top ? ` data-code="${top.code}"` : ""} aria-haspopup="menu" aria-label="${label}, ${n} card(s)${act ? ", has actions" : ""}">${face}</button>${n ? `<span class="n">${n.toLocaleString()}</span>` : ""}</div>`;
   };
   const gap = `<div class="z gap"></div>`;
   $("mat").innerHTML = [
@@ -246,6 +295,7 @@ function renderMat() {
 function renderHand() {
   const H = st.board.players[0].hand;
   $("handLbl").innerHTML = `<b>Hand ${H.length}</b><br>Right-click (or click) a card for its actions`;
+  $("hand").classList.toggle("many", H.length > 7);
   $("hand").innerHTML = H.length
     ? H.map((c: any) => `<li>${cardBtn(c, `0.2.${c.sequence}`)}</li>`).join("")
     : `<li class="empty">Your hand is empty. Add cards from the search on the right,<br>or <button type="button" class="linkish" id="example">load an example hand</button>.</li>`;
@@ -259,6 +309,19 @@ function renderOpp() {
     ${o.activate.map((c, i) => chip(c, "activated before your turn", `a${i}`)).join("")}
     <button type="button" class="addfg" id="addOpp">+ Floodgate or pre-turn card</button>
     <span class="spacer"></span><span class="muted small">They never respond during your turn</span>`;
+}
+
+/** One look for every card you pick from: image, name, where it is, an optional line; chosen = gold edge + check. */
+interface Tile { code: number; attr: string; where?: string; detail?: string; pressed?: boolean; badge?: string; order?: number }
+const tile = (t: Tile) => `<li><button type="button" class="cand${t.pressed ? " on" : ""}" data-code="${t.code}" ${t.attr}${t.pressed != null ? ` aria-pressed="${!!t.pressed}"` : ""}>${img(t.code)}<span class="nm">${esc(nm(t.code))}</span>${t.where ? `<span class="zn">${esc(t.where)}</span>` : ""}${t.detail ? `<span class="dt">${esc(t.detail)}</span>` : ""}${t.badge ?? ""}${t.order ? `<b class="ord">${t.order}</b>` : ""}</button></li>`;
+const CAP = 80;
+/** The tiles under a filter (shown past 12 cards). `filterId` keeps the typed text across redraws. */
+function tileGrid(tiles: Tile[], filterId: string, filter: string, total: number) {
+  const f = filter.toLowerCase(), shown = f ? tiles.filter((t) => t.pressed || nm(t.code).toLowerCase().includes(f)) : tiles;
+  return {
+    input: total > 12 ? `<label class="sr" for="${filterId}">Filter</label><input id="${filterId}" type="search" placeholder="Filter the ${total} cards" value="${esc(filter)}">` : "",
+    grid: `<ul class="cgrid">${shown.slice(0, CAP).map(tile).join("")}</ul>${shown.length > CAP ? `<p class="small muted">${shown.length - CAP} more: type in the filter.</p>` : !shown.length ? `<p class="small muted">No card matches.</p>` : ""}`,
+  };
 }
 
 function renderAsk() {
@@ -287,7 +350,7 @@ function renderAsk() {
       break;
     case "SELECT_CHAIN":
       html = bar(m.forced ? "Activate a mandatory effect" : "Respond?", m.forced ? "One of these must be activated." : "You can chain one of these, or not.", m.forced ? "" : `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Don't respond</button>`, "")
-        + `<ul class="acts">${m.selects.map((c: any, i: number) => `<li><button type="button" class="opt" data-answer='{"t":"index","index":${i}}'>${img(c.code, 34, 50)}<div><b>${esc(nm(c.code))}</b> <span>${esc(zoneName(c))} · ${esc(desc(c.description) || "Activate")}</span></div></button></li>`).join("")}</ul>`;
+        + `<ul class="cgrid">${m.selects.map((c: any, i: number) => tile({ code: c.code, attr: `data-answer='{"t":"index","index":${i}}'`, where: zoneName(c), detail: desc(c.description) || "Activate" })).join("")}</ul>`;
       break;
     case "SELECT_EFFECTYN": case "SELECT_YESNO": {
       const q = p.kind === "SELECT_EFFECTYN" ? `Use the effect of ${nm(m.code)}?` : desc(m.description) || "Yes or no?";
@@ -299,33 +362,34 @@ function renderAsk() {
       break;
     case "SELECT_CARD": case "SELECT_TRIBUTE": case "SELECT_SUM": {
       const cands = m.selects, must = p.kind === "SELECT_SUM" ? m.selects_must : [];
-      const filt = ((el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "").toLowerCase();
+      const filt = (el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "";
       const seen = new Set<number>(); // Deck copies are interchangeable: show each once
-      const shown = cands.map((c: any, i: number) => ({ c, i })).filter(({ c, i }: any) => {
-        if (filt && !nm(c.code).toLowerCase().includes(filt)) return false;
+      const tiles: Tile[] = cands.map((c: any, i: number) => ({ c, i })).filter(({ c, i }: any) => {
         if (c.location !== 1) return true;
         if (seen.has(c.code)) return picks.includes(i);
         seen.add(c.code); return true;
-      });
+      }).map(({ c, i }: any) => ({ code: c.code, attr: `data-pick="${i}"`, where: zoneName(c), pressed: picks.includes(i), order: picks.length > 1 ? picks.indexOf(i) + 1 : 0,
+        badge: p.kind === "SELECT_SUM" ? `<span class="amt">${c.amount & 0xffff}</span>` : "" }));
       const sum = p.kind === "SELECT_SUM" ? [...must, ...picks.map((i) => cands[i])].reduce((a: number, c: any) => a + (c.amount & 0xffff), 0) : 0;
       const min = p.kind === "SELECT_SUM" ? 1 : m.min, max = p.kind === "SELECT_SUM" ? cands.length : m.max;
       const ready = picks.length >= min && picks.length <= max;
-      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), p.kind === "SELECT_SUM" ? `Reach ${m.amount}: now ${sum}.` : `Choose ${min === max ? min : `${min} to ${max}`} of ${cands.length}. ${picks.length} chosen.`,
-        `${cands.length > 12 ? `<label class="sr" for="cf">Filter</label><input id="cf" type="search" placeholder="Filter the ${cands.length} cards" value="${esc(filt)}">` : ""}<button type="button" class="btn gold" id="confirmPick" ${ready ? "" : "disabled"}>Confirm</button>`)
-        + `<ul class="cgrid">${shown.slice(0, 80).map(({ c, i }: any) => `<li><button type="button" class="cand" data-pick="${i}" aria-pressed="${picks.includes(i)}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span>${p.kind === "SELECT_SUM" ? `<span class="amt">${c.amount & 0xffff}</span>` : ""}</button></li>`).join("")}</ul>
-        ${shown.length > 80 ? `<p class="small muted">${shown.length - 80} more: type in the filter.</p>` : ""}<p class="small">${auto}</p>`;
+      const g = tileGrid(tiles, "cf", filt, cands.length);
+      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), p.kind === "SELECT_SUM" ? `Reach ${m.amount}: now ${sum}.` : `Choose ${min === max ? min : `${min} to ${max}`}. ${picks.length} chosen.`,
+        `${g.input}<button type="button" class="btn gold" id="confirmPick" ${ready ? "" : "disabled"}>Confirm</button>`) + g.grid + `<p class="small">${auto}</p>`;
       break;
     }
     case "SELECT_UNSELECT_CARD": {
-      const all = [...m.select_cards.map((c: any) => ({ c, on: false })), ...m.unselect_cards.map((c: any) => ({ c, on: true }))];
-      // Witness of the Ancient with every Synchro pulled in: 500+ cards, so the same filter as the other card choices
-      const filt = ((el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "").toLowerCase();
-      const shown = all.map((x, i) => ({ ...x, i })).filter(({ c, on }) => on || !filt || nm(c.code).toLowerCase().includes(filt));
-      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), `One at a time (${m.min}–${m.max}). Gold = chosen; click it to take it back.`,
-        (all.length > 12 ? `<label class="sr" for="cf">Filter</label><input id="cf" type="search" placeholder="Filter the ${all.length} cards" value="${esc(filt)}">` : "")
-        + (m.can_finish || m.can_cancel ? `<button type="button" class="btn gold" data-answer='{"t":"index","index":null}'>${m.can_finish ? "Done" : "Cancel"}</button>` : ""))
-        + `<ul class="cgrid">${shown.slice(0, 80).map(({ c, on, i }) => `<li><button type="button" class="cand" data-answer='{"t":"index","index":${i}}' aria-pressed="${on}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span></button></li>`).join("")}</ul>
-        ${shown.length > 80 ? `<p class="small muted">${shown.length - 80} more: type in the filter.</p>` : ""}`;
+      // the engine takes these one card at a time; here they are picked like any other choice and sent in a row on Confirm
+      const done = m.unselect_cards.length, n = done + upicks.length;
+      const filt = (el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "";
+      const tiles: Tile[] = [
+        ...m.unselect_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${m.select_cards.length + i}}' title="Chosen: click to take it back"`, where: zoneName(c), pressed: true })),
+        ...m.select_cards.map((c: any) => ({ code: c.code, attr: `data-upick="${esc(ukey(c))}"`, where: zoneName(c), pressed: upicks.includes(ukey(c)), order: upicks.length > 1 ? upicks.indexOf(ukey(c)) + 1 : 0 })),
+      ];
+      const ready = upicks.length ? n >= m.min && n <= m.max : m.can_finish;
+      const g = tileGrid(tiles, "cf", filt, tiles.length);
+      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), `Choose ${m.min === m.max ? m.min : `${m.min} to ${m.max}`}. ${n} chosen.`,
+        `${g.input}${m.can_cancel && !n ? `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" id="confirmUpick" ${ready ? "" : "disabled"}>Confirm</button>`) + g.grid;
       break;
     }
     case "SELECT_PLACE": case "SELECT_DISFIELD":
@@ -446,7 +510,7 @@ function renderSteps() {
     const l = answerLabel(steps[g.start]);
     const details = sub.slice(1).map((s: any) => answerLabel(s).text).join(", ");
     const tip = esc(`Step ${n}: ${l.text}${details ? `\n(${details})` : ""}${ev ? `\n${ev}` : ""}`);
-    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span></span></button></li>`;
+    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span></span></button><button type="button" class="rm" data-rmstep="${n}" aria-label="Remove step ${n}" title="Remove this step (the steps after it are kept when they still work)">✕</button></li>`;
   });
   const tail = st.prompt && viewAt == null ? `<li class="step next">Your next step goes here</li>` : st.ended && viewAt == null ? `<li class="step next">Turn over</li>` : "";
   $("steps").innerHTML = items.join("") + tail;
@@ -544,13 +608,11 @@ function mountFxPick() {
 /** Every monster the effect offers, with images and a filter: pick any number, then bring in only those. */
 let fxFilter = "";
 function mountFxGrid(host: HTMLElement, f: Fx) {
-  const shown = f.targets!.filter((c) => fxChosen.includes(c) || !fxFilter || nm(c).toLowerCase().includes(fxFilter)).sort((a, b) => nm(a).localeCompare(nm(b)));
-  host.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="sr" for="fxf">Filter</label><input id="fxf" type="search" placeholder="Filter the ${f.targets!.length} monsters" value="${esc(fxFilter)}">
-    <button type="button" class="btn gold" id="fxGo" ${fxChosen.length ? "" : "disabled"}>Bring in ${fxChosen.length || ""} and ${f.via === "pick" ? "choose" : "use"}</button></div>
-    <ul class="cgrid">${shown.slice(0, 120).map((c) => `<li><button type="button" class="cand" data-fxtoggle="${c}" aria-pressed="${fxChosen.includes(c)}">${img(c)}<span>${esc(nm(c))}</span></button></li>`).join("")}</ul>
-    ${shown.length > 120 ? `<p class="small muted">${shown.length - 120} more: type in the filter.</p>` : ""}`;
-  const input = host.querySelector("#fxf") as HTMLInputElement;
-  input.addEventListener("input", () => { const pos = input.selectionStart; fxFilter = input.value.toLowerCase(); mountFxGrid(host, f); const i2 = host.querySelector("#fxf") as HTMLInputElement; i2.focus(); i2.setSelectionRange(pos, pos); });
+  const tiles: Tile[] = [...f.targets!].sort((a, b) => nm(a).localeCompare(nm(b))).map((c) => ({ code: c, attr: `data-fxtoggle="${c}"`, where: "Extra Deck", pressed: fxChosen.includes(c) }));
+  const g = tileGrid(tiles, "fxf", fxFilter, tiles.length);
+  host.innerHTML = `<div class="row">${g.input}<button type="button" class="btn gold" id="fxGo" ${fxChosen.length ? "" : "disabled"}>Bring in ${fxChosen.length || ""} and ${f.via === "pick" ? "choose" : "use"}</button></div>${g.grid}`;
+  const input = host.querySelector("#fxf") as HTMLInputElement | null;
+  input?.addEventListener("input", () => { const pos = input.selectionStart; fxFilter = input.value; mountFxGrid(host, f); const i2 = host.querySelector("#fxf") as HTMLInputElement; i2.focus(); i2.setSelectionRange(pos, pos); });
   host.querySelectorAll<HTMLElement>("[data-fxtoggle]").forEach((b) => b.addEventListener("click", () => {
     const c = +b.dataset.fxtoggle!; fxChosen = fxChosen.includes(c) ? fxChosen.filter((x) => x !== c) : [...fxChosen, c]; mountFxGrid(host, f);
   }));
@@ -627,8 +689,9 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
     const cards: any[] = loc === 16 ? P.grave : loc === 32 ? P.banished : [];
     const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
     const edCodes: number[] = loc === 64 ? [...new Set<number>(P.extraCodes ?? [])].sort((a, b) => nm(a).localeCompare(nm(b))) : [];
-    const listed = cards.length ? `<div class="grp">All ${cards.length}</div><div class="text">${cards.map((c) => esc(nm(c.code))).join("\n")}</div>`
-      : edCodes.length ? `<div class="grp">In your Extra Deck (${edCodes.length})</div><ul class="mgrid">${edCodes.map((c) => `<li title="${esc(nm(c))}">${img(c, 44, 64)}<span>${esc(nm(c))}</span></li>`).join("")}</ul>` : "";
+    const mg = (codes: number[]) => `<ul class="mgrid">${codes.map((c) => `<li data-code="${c}" title="${esc(nm(c))}">${img(c, 44, 64)}<span>${esc(nm(c))}</span></li>`).join("")}</ul>`;
+    const listed = cards.length ? `<div class="grp">All ${cards.length}, newest first</div>${mg(cards.map((c) => c.code).reverse())}`
+      : edCodes.length ? `<div class="grp">In your Extra Deck (${edCodes.length})</div>${mg(edCodes)}` : "";
     const more = loc === 64 && work.setup.extra.mode === "list" && st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
     openMenu(`<div class="mh" style="grid-template-columns:1fr"><div><b>${label}</b><small>${n.toLocaleString()} card(s)</small></div></div>${byGroup || (more ? "" : `<div class="grp">No action from here right now</div>`)}${more ? `<div id="more"><div class="grp">Checking every Extra Deck monster against your board…</div></div>` : ""}${listed}`, x, y, el);
     if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
@@ -747,7 +810,13 @@ function combobox(host: HTMLElement, placeholder: string, filter: (r: Row) => bo
 
 // ---------- events ----------
 let tt = 0;
-function toast(t: string) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(tt); tt = window.setTimeout(() => el.classList.remove("on"), 1800); }
+function toast(t: string, action?: string, run?: () => void) {
+  const el = $("toast");
+  el.innerHTML = `<span>${esc(t)}</span>${action ? `<button type="button" id="toastAct">${esc(action)}</button>` : ""}`;
+  el.classList.add("on"); el.classList.toggle("act", !!action);
+  if (action) (el.querySelector("#toastAct") as HTMLElement).onclick = () => { el.classList.remove("on"); run?.(); };
+  clearTimeout(tt); tt = window.setTimeout(() => el.classList.remove("on"), action ? 8000 : 1800);
+}
 
 document.addEventListener("click", async (e) => {
   const t = e.target as HTMLElement;
@@ -761,6 +830,9 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.card || b.dataset.pile) { const r = b.getBoundingClientRect(); cardMenu(b, r.right + 6, r.top); return; }
   if (b.dataset.pick != null) { const i = +b.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; renderAsk(); return; }
   if (b.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
+  if (b.dataset.upick != null) { const k = b.dataset.upick; upicks = upicks.includes(k) ? upicks.filter((x) => x !== k) : [...upicks, k]; lastError = ""; renderAsk(); return; }
+  if (b.id === "confirmUpick") { if (upicks.length) await sendUpicks(); else await answer({ t: "index", index: null }); return; }
+  if (b.dataset.rmstep != null) { await removeStep(+b.dataset.rmstep); return; }
   if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
   if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
@@ -825,6 +897,46 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closePop(); closeMenu(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
 });
+
+// ---------- preview: hover (or focus) a card to read it ----------
+const peek = $("peek");
+let peekT = 0;
+const codeOf = (el: HTMLElement) => +(el.dataset.code ?? 0) || (el.dataset.card ? cardAt(el.dataset.card)?.code ?? 0 : 0);
+function showPeek(el: HTMLElement) {
+  const code = codeOf(el), r = rows.get(code);
+  if (!code || !r) return hidePeek();
+  const t = typ(code), lv = r[6] & 0xff;
+  const stats = t & T.MONSTER ? `${t & T.LINK ? `Link-${lv}` : t & T.XYZ ? `Rank ${lv}` : `Level ${lv}`} · ATK ${r[4] < 0 ? "?" : r[4]}${t & T.LINK ? "" : ` / DEF ${r[5] < 0 ? "?" : r[5]}`}` : kindOf(code);
+  if (peek.dataset.code !== String(code)) {
+    peek.innerHTML = `<img src="${big(code)}" alt="" width="168" height="245"><div><b>${esc(nm(code))}</b><small>${esc(kindOf(code))} · ${esc(stats)}</small><p>${esc(texts[code]?.[0] ?? "")}</p></div>`;
+    peek.dataset.code = String(code);
+  }
+  peek.hidden = false;
+  // beside the card, on the side with room; never over it
+  const a = el.getBoundingClientRect(), w = peek.offsetWidth, h = peek.offsetHeight;
+  const x = a.right + 12 + w < innerWidth ? a.right + 12 : Math.max(8, a.left - 12 - w);
+  peek.style.left = `${x}px`; peek.style.top = `${Math.max(60, Math.min(a.top, innerHeight - h - 8))}px`;
+}
+function hidePeek() { clearTimeout(peekT); peek.hidden = true; }
+const hoverable = matchMedia("(hover: hover)");
+document.addEventListener("mouseover", (e) => {
+  if (!hoverable.matches) return;
+  const el = (e.target as HTMLElement).closest("[data-code],[data-card]") as HTMLElement | null;
+  clearTimeout(peekT);
+  if (!el) { peekT = window.setTimeout(hidePeek, 80); return; }
+  peekT = window.setTimeout(() => showPeek(el), peek.hidden ? 280 : 40);
+});
+document.addEventListener("focusin", (e) => { const el = (e.target as HTMLElement).closest?.("[data-code],[data-card]") as HTMLElement | null; if (el && el.matches(":focus-visible")) showPeek(el); else hidePeek(); });
+for (const ev of ["mousedown", "contextmenu", "scroll", "keydown"]) document.addEventListener(ev, (e) => { if (!(e.type === "keydown" && (e as KeyboardEvent).key === "Tab")) hidePeek(); }, true);
+
+// tokens (and a few new cards) have no image: show their name on a plain card instead of a broken image
+document.addEventListener("error", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.tagName !== "IMG" || t.classList.contains("peek-img")) return;
+  const code = +((t.closest("[data-code]") as HTMLElement | null)?.dataset.code ?? 0);
+  const ph = document.createElement("span"); ph.className = "noart"; ph.textContent = code ? nm(code) : "";
+  t.replaceWith(ph);
+}, true);
 
 // ---------- boot ----------
 (async () => {

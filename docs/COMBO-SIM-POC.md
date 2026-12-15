@@ -102,3 +102,11 @@ summon procedure. The POC offers your own Extra list (default) or all ×1 with a
 - Floodgate Traps placed face-up are untested per card (plan §4.1); use "activated before your first action" for Traps.
 - No starting board / GY cards in this layout yet (the engine supports them: `SimSetup.field`, `grave`, `banished`).
 - No NoBinder deck import yet (paste a .ydk instead). Desktop only.
+
+## UX pass (2026-12-15)
+
+- **One card tile everywhere.** Searches, materials, tributes, sums, chain responses, Witness-style choices and the Extra Deck grid all use `tile()` / `tileGrid()` in `src/sim/main.ts`: image, name, where the card is, an optional effect line. Chosen = gold edge + check + order number (not colour alone), a filter past 12 cards, an 80-card cap, Confirm in the header.
+- **One-at-a-time choices (SELECT_UNSELECT_CARD)** are picked like any other choice and sent in a row on Confirm (`sendUpicks`): each card is found again by `code@loc.seq` before each answer, then Finish if the engine allows it. The log format is unchanged.
+- **Remove a step:** ✕ on a step. `src/engine/remap.ts` describes each later answer by the card it chose (`wantOf`) and finds it again on the new prompt (`remap`, tests in `tests/remap.test.ts`); field cards must stay in their zone. The worker's `remap` op replays up to the first answer whose card is no longer offered; the toast says which, and its Undo puts everything back. Added cards move to the answer before, as with undo.
+- **Preview:** hovering (or keyboard-focusing) any card with `data-code` shows a large image and its text beside it; touch keeps using the menu. Cards lift slightly on hover.
+- **Layout:** larger field cards, a crowded hand overlaps, GY and banished piles show images, tokens show their name instead of a broken image.

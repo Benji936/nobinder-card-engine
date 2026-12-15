@@ -7,7 +7,7 @@
   --panel: #0f1c17; --panel-2: #142520; --pop: #13241d;
   --r-s: 4px; --r-m: 8px;
   /* field cards follow the window height so field + question + hand always fit */
-  --card-h: clamp(84px, calc((100vh - 52px - 132px - 54px - 86px - 176px - 64px) / 3), 150px); --card-w: calc(var(--card-h) * .686);
+  --card-h: clamp(84px, calc((100vh - 52px - 132px - 54px - 72px - 176px - 60px) / 3), 172px); --card-w: calc(var(--card-h) * .686);
   --z-pop: 40; --z-menu: 50; --z-toast: 60;
 }
 * { box-sizing: border-box; }
@@ -64,6 +64,9 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 @keyframes glow { 50% { background: rgba(227, 180, 80, .3); } }
 .cardbtn { position: relative; padding: 0; border: 0; background: none; border-radius: var(--r-s); width: var(--card-w); height: var(--card-h); }
 .cardbtn img, .cardbtn .back { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-s); box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+.z .cardbtn, .hand .cardbtn { transition: transform .15s ease, filter .15s ease; }
+.z .cardbtn:not(.empty):hover, .z .cardbtn:focus-visible { transform: translateY(-3px); filter: brightness(1.08); }
+.z .cardbtn:not(.empty):hover img { box-shadow: 0 8px 18px rgba(0, 0, 0, .6); }
 .cardbtn.act::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--gold); border-radius: 6px; pointer-events: none; }
 .cardbtn.def img { transform: rotate(90deg) scale(.7); }
 .cardbtn.fd img { filter: brightness(.55); }
@@ -88,12 +91,19 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .ask .chain { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
 .ask .chain span { padding: 2px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
 .ask .chain span.opp { border-color: rgba(224, 122, 107, .5); }
-.cgrid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
-.cand { width: 100%; padding: 6px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); display: grid; gap: 4px; justify-items: center; text-align: center; font-size: 12px; line-height: 1.2; }
-.cand img { width: 58px; height: 85px; border-radius: 3px; }
+/* one tile for every card you pick from (searches, materials, chain responses, Extra Deck pulls) */
+.cgrid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.cand { position: relative; width: 100%; height: 100%; padding: 8px 6px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center; font-size: 12px; line-height: 1.25; transition: transform .14s ease, border-color .14s ease, background-color .14s ease; }
+.cand img { width: 68px; height: 99px; border-radius: 3px; margin-bottom: 3px; box-shadow: 0 2px 6px rgba(0, 0, 0, .45); }
+.cand .nm { font-weight: 600; }
 .cand .zn { color: var(--ink-3); font-size: 11px; }
+.cand .dt { color: var(--ink-2); font-size: 11px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cand .amt { color: var(--gold); font-weight: 700; }
-.cand[aria-pressed="true"] { border-color: var(--gold); background: var(--gold-soft); }
+.cand:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--line-2); background: #18302a; }
+.cand[aria-pressed="true"] { border-color: var(--gold); background: var(--gold-soft); box-shadow: inset 0 0 0 1px var(--gold); }
+/* chosen is not colour alone: a check, and the order when several are chosen */
+.cand[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); font: 700 12px/20px Barlow; }
+.cand .ord { position: absolute; top: 4px; left: 4px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--ink); color: var(--bg); font: 700 12px/20px Barlow; }
 .acts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .opt { width: 100%; text-align: left; padding: 8px 10px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: center; }
 .opt:hover { border-color: var(--gold); }
@@ -105,7 +115,10 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .handwrap { position: relative; }
 .hand { list-style: none; margin: 0; display: flex; justify-content: center; gap: 12px; padding: 12px 180px 12px; min-height: 176px; }
 .hand .cardbtn { --card-w: 102px; --card-h: 148px; transition: transform .15s ease; }
-.hand .cardbtn:hover, .hand .cardbtn:focus-visible { transform: translateY(-8px); }
+.hand .cardbtn:hover, .hand .cardbtn:focus-visible { transform: translateY(-10px); }
+.hand.many li + li { margin-left: -34px; }
+.hand.many li:hover, .hand.many li:focus-within { z-index: 2; }
+.hand li { position: relative; }
 .handlbl { position: absolute; left: 20px; top: 14px; margin: 0; max-width: 150px; color: var(--ink-3); font-size: 13px; }
 .handlbl b { color: var(--ink); }
 .hand .empty { align-self: center; color: var(--ink-3); text-align: center; }
@@ -144,6 +157,11 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .step img, .step .noimg { width: 30px; height: 44px; border-radius: 2px; }
 .step .noimg { background: var(--zone); border: 1px solid var(--line); }
 .step .i { display: block; font: 700 11px/1.2 Barlow; color: var(--ink-3); }
+.step { position: relative; }
+.step .rm { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: var(--pop); color: var(--ink-2); font-size: 11px; line-height: 1; opacity: 0; transition: opacity .12s; }
+.step:hover .rm, .step .rm:focus-visible { opacity: 1; }
+.step .rm:hover { border-color: var(--opp); color: var(--opp); }
+.steps { padding-top: 16px; }
 .step .t { font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .step.pass button { width: 64px; grid-template-columns: 1fr; text-align: center; color: var(--ink-3); font-size: 12px; }
 .step.opp .i { color: var(--opp); }
@@ -167,6 +185,7 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .menu .withimg { display: grid !important; grid-template-columns: 30px 1fr; column-gap: 10px; align-items: start; }
 .menu .withimg img { grid-row: span 2; width: 30px; height: 44px; border-radius: 2px; }
 .menu .mgrid { list-style: none; margin: 0; padding: 4px 8px 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.menu .mgrid li:hover { color: var(--ink); }
 .menu .mgrid li { display: grid; justify-items: center; gap: 2px; font-size: 11px; line-height: 1.2; text-align: center; color: var(--ink-2); }
 .menu .mgrid img { width: 44px; height: 64px; border-radius: 3px; }
 .menu .text { padding: 8px; color: var(--ink-2); font-size: 13px; line-height: 1.4; white-space: pre-line; border-top: 1px solid var(--line); }
@@ -201,6 +220,15 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: 148px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: var(--r-m); font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.on { opacity: 1; }
+.toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: min(640px, 90vw); }
+.toast button { border: 0; background: var(--gold); color: var(--gold-ink); font-weight: 700; padding: 4px 10px; border-radius: var(--r-s); }
+/* preview of the hovered (or focused) card */
+.peek { position: fixed; z-index: var(--z-toast); width: 400px; display: grid; grid-template-columns: 168px 1fr; gap: 12px; padding: 10px; border-radius: var(--r-m); background: var(--pop); border: 1px solid var(--line-2); box-shadow: 0 16px 40px rgba(0, 0, 0, .6); pointer-events: none; }
+.peek[hidden] { display: none; }
+.peek img { width: 168px; height: 245px; border-radius: 6px; background: var(--zone); }
+.peek b { display: block; font: 700 16px/1.2 "Barlow Semi Condensed"; }
+.peek small { display: block; color: var(--ink-3); margin: 2px 0 6px; }
+.peek p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); max-height: 205px; overflow: hidden; white-space: pre-line; }
 /* what an answer did (anim.ts) */
 .fly { position: fixed; z-index: 60; pointer-events: none; border-radius: 4px; overflow: hidden; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); will-change: transform; }
 .fly img, .fly .back { width: 100%; height: 100%; display: block; object-fit: cover; }
@@ -211,3 +239,5 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 @keyframes fx-flip { 0%, 100% { transform: none; } 50% { transform: scaleX(.15); } }
 .fx-flip { animation: fx-flip .35s ease-in-out; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.noart { display: grid; place-items: center; width: 100%; height: 100%; min-height: 60px; padding: 4px; border-radius: var(--r-s); background: linear-gradient(160deg, #3a4a44, #22302b); border: 1px solid var(--line-2); color: var(--ink); font: 600 11px/1.2 Barlow; text-align: center; }
+.cand .noart { width: 68px; height: 99px; }

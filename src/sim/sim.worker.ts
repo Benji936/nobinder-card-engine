@@ -7,6 +7,7 @@ import { SimSession, type Answer, type LogEntry, type SimSetup } from "../engine
 import { possibleSummons } from "../engine/summons.ts";
 import { extraEffects, type Mirror } from "../engine/extrafx.ts";
 import { History, heapOf } from "../engine/history.ts";
+import { remap, type Want } from "../engine/remap.ts";
 
 const DATA = `${import.meta.env.BASE_URL}data/`;
 let env: EngineEnv | null = null;
@@ -43,7 +44,7 @@ const holder: { mirror: Mirror | null } = { mirror: null };
 let latestFx = 0;
 
 self.onmessage = async (ev: MessageEvent) => {
-  const { id, op, setup, answer, log, have, kind } = ev.data as { id: number; op: "start" | "answer" | "replay" | "summons" | "fx"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[]; kind?: string };
+  const { id, op, setup, answer, log, have, kind, rest } = ev.data as { id: number; op: "start" | "answer" | "replay" | "summons" | "fx" | "remap"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[]; kind?: string; rest?: { answer: Answer; adds?: number[]; extra?: number[]; want: Want }[] };
   const t0 = performance.now();
   try {
     env ??= await ready;
@@ -84,26 +85,20 @@ self.onmessage = async (ev: MessageEvent) => {
       setTimeout(() => { if (latestFx !== id) return; holder.mirror?.s.destroy(); const s = fresh(setup!); s.replay(log!); holder.mirror = { key, log: log!, s }; }, 50);
       return;
     }
+    if (op === "remap") {
+      // a step was removed: go to the answers before it, then play the later ones matched by the card they chose
+      goTo(setup!, log ?? []);
+      let kept = 0;
+      for (const e of rest!) {
+        const a = session!.prompt && remap(session!.prompt, e.answer, e.want);
+        if (!a || !session!.answer(a, e.adds, e.extra)) break;
+        history?.answered(session!, true); kept++;
+      }
+      postMessage({ id, ok, kept, state: state(session!, performance.now() - t0) });
+      return;
+    }
     if (op === "start" || op === "replay") {
-      const key = keyOf(setup!), L = log ?? [];
-      let done = false;
-      if (session && history && key === sessionKey) {
-        // same setup: move the duel to the longest prefix it already played, then play only what differs
-        const k = history.common(L);
-        if (history.seek(session, k)) {
-          session.diverged = null;
-          session.replay(L, k, () => history!.answered(session!, true));
-          done = true;
-        } else console.warn("History: the restored duel differs from the recorded one; rebuilding it");
-      }
-      if (!done) {
-        session?.destroy(); history = null;
-        session = fresh(setup!); sessionKey = key;
-        const heap = heapOf(env);
-        if (heap) history = new History(heap, session);
-        // every 4th answer is recorded: a later seek plays at most 3 answers from the nearest one
-        session.replay(L, 0, (n) => history?.answered(session!, n % 4 === 0 || n === L.length));
-      }
+      goTo(setup!, log ?? []);
       postMessage({ id, ok, state: state(session!, performance.now() - t0) });
     } else {
       if (!session) throw new Error("no session");
@@ -115,3 +110,24 @@ self.onmessage = async (ev: MessageEvent) => {
     postMessage({ id, error: String(e?.message ?? e) });
   }
 };
+
+/** Move the live duel to `L` on `setup`: restore memory to the longest prefix already played, or rebuild. */
+function goTo(setup: SimSetup, L: LogEntry[]) {
+  const key = keyOf(setup);
+  if (session && history && key === sessionKey) {
+    // same setup: move the duel to the longest prefix it already played, then play only what differs
+    const k = history.common(L);
+    if (history.seek(session, k)) {
+      session.diverged = null;
+      session.replay(L, k, () => history!.answered(session!, true));
+      return;
+    }
+    console.warn("History: the restored duel differs from the recorded one; rebuilding it");
+  }
+  session?.destroy(); history = null;
+  session = fresh(setup); sessionKey = key;
+  const heap = heapOf(env!);
+  if (heap) history = new History(heap, session);
+  // every 4th answer is recorded: a later seek plays at most 3 answers from the nearest one
+  session.replay(L, 0, (n) => history?.answered(session!, n % 4 === 0 || n === L.length));
+}
