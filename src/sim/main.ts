@@ -71,9 +71,7 @@ let st: any = null; // worker state for the step being shown
 let fullSteps: any[] = []; // steps of the whole log (kept while looking at an earlier step)
 let viewAt: number | null = null; // looking at step N (log.slice(0, N)); null = latest
 let picks: number[] = [];
-/** Cards chosen in a one-at-a-time choice (Witness of the Ancient) before they are sent, by `code@loc.seq`. */
-let upicks: string[] = [];
-const ukey = (c: any) => (c.location === 64 ? `${c.code}@64` : `${c.code}@${c.location}.${c.sequence}`);
+
 let lastError = "";
 let targets = new Map<string, any>();
 
@@ -119,7 +117,7 @@ async function rebuild(note = "Rebuilding the duel…") {
   busy(note);
   const r = await call({ op: "replay", setup: effective(work.setup), log: shownLog() });
   if (r.error) { lastError = r.error === "TIMEOUT" ? "The engine did not answer in time and was restarted." : `Engine error: ${r.error}`; busy(null); render(); return; }
-  st = r.state; lastError = ""; picks = []; upicks = [];
+  st = r.state; lastError = ""; picks = [];
   if (st.diverged) {
     lastError = `Your steps stop at step ${st.diverged.at + 1}: with this change the engine asks something else there.`;
     work.log = st.log; viewAt = null;
@@ -136,7 +134,7 @@ async function answer(a: Answer) {
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; } // acting from an earlier step drops the later ones
   busy("The engine is working…");
   const r = await call({ op: "answer", answer: a });
-  picks = []; upicks = []; closePile();
+  picks = []; closePile();
   if (r.error) {
     lastError = r.error === "TIMEOUT" ? "That step did not finish in time and was rolled back." : `Engine error: ${r.error}`;
     busy(null); await rebuild(); return;
@@ -181,18 +179,6 @@ async function pullExtra(c: number, summon = true) {
 }
 const addedCodes = () => [...work.setup.hand, ...work.log.flatMap((l) => l.adds ?? [])];
 
-async function sendUpicks() {
-  const first = st.prompt, keys = [...upicks];
-  const same = (q: any) => q?.kind === "SELECT_UNSELECT_CARD" && q.source === first.source && q.hint === first.hint && q.msg.max === first.msg.max;
-  for (const k of keys) {
-    const q = st.prompt; if (!same(q)) break;
-    const i = q.msg.select_cards.findIndex((c: any) => ukey(c) === k);
-    if (i < 0) { upicks = []; lastError = `${nm(+k.split("@")[0])} can't be chosen together with the cards before it. Choose again.`; renderAsk(); return; }
-    await answer({ t: "index", index: i });
-  }
-  if (same(st.prompt) && st.prompt.msg.can_finish) await answer({ t: "index", index: null });
-}
-
 async function undo() {
   const base = viewAt ?? work.log.length;
   const g = groups(fullSteps).filter((x) => x.start <= base).at(-1);
@@ -235,8 +221,29 @@ async function removeStep(n: number) {
     keep.length = 0; keep.push(...r.state.log);
     moveOn(later.slice(r.kept));
     work.log = keep; busy(null); await rebuild();
-  } else { st = r.state; work.log = st.log; fullSteps = st.steps; picks = []; upicks = []; lastError = ""; work.updated = Date.now(); save(); busy(null); render(); }
+  } else { st = r.state; work.log = st.log; fullSteps = st.steps; picks = []; lastError = ""; work.updated = Date.now(); save(); busy(null); render(); }
   toast(note, "Undo", async () => { work.log = prev.log; work.setup = prev.setup; viewAt = null; await rebuild("Putting the step back…"); });
+}
+
+/**
+ * Combos made before the refill Deck hold every card ×3 (~35,000 cards): every answer costs 3× more. Rebuild the steps on
+ * the refill Deck, each answer matched by the card it chose (Deck searches find the same card). Nothing changes unless all fit.
+ */
+async function toRefill() {
+  if (work.setup.main.mode !== "universal" || work.setup.main.refill || viewAt != null) return;
+  const prev = structuredClone(work.setup), log = work.log;
+  const rest = log.map((l, j) => ({ answer: l.answer, adds: l.adds, extra: l.extra, want: wantOf(fullSteps[j + 1].prompt, l.answer) }));
+  const next = { ...prev, main: { ...prev.main, refill: true } };
+  closePop(); busy(`Moving your ${log.length} answers to the faster Deck…`);
+  const r = await call({ op: "remap", setup: effective(next), log: [], rest });
+  if (r.error || r.kept < rest.length) {
+    busy(null); await rebuild();
+    const w: any = rest[r.kept ?? 0]?.want, k = w?.idle ?? w?.one ?? w?.many?.[0];
+    lastError = `The faster Deck was not applied: ${r.error ?? `answer ${r.kept + 1}${k ? ` (${nm(k.code)})` : ""} doesn't fit there`}. Your combo is unchanged.`;
+    renderAsk(); return;
+  }
+  work.setup = next; st = r.state; work.log = st.log; fullSteps = st.steps; lastError = ""; work.updated = Date.now(); save(); busy(null); render();
+  toast(`Faster Deck: all ${log.length} answers kept`, "Undo", async () => { work.setup = prev; work.log = log; await rebuild("Putting the old Deck back…"); });
 }
 
 /** Setup changes (format, deck, seed, opponent cards) keep your steps and replay them. */
@@ -380,17 +387,18 @@ function renderAsk() {
       break;
     }
     case "SELECT_UNSELECT_CARD": {
-      // the engine takes these one card at a time; here they are picked like any other choice and sent in a row on Confirm
-      const done = m.unselect_cards.length, n = done + upicks.length;
+      // the engine takes these one card at a time, and what it offers next depends on the cards already chosen (a Synchro
+      // offers the non-Tuners once its Tuner is in): each click is sent at once, chosen cards stay marked, Confirm finishes
+      const done = m.unselect_cards.length;
       const filt = (el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "";
       const tiles: Tile[] = [
-        ...m.unselect_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${m.select_cards.length + i}}' title="Chosen: click to take it back"`, where: zoneName(c), pressed: true })),
-        ...m.select_cards.map((c: any) => ({ code: c.code, attr: `data-upick="${esc(ukey(c))}"`, where: zoneName(c), pressed: upicks.includes(ukey(c)), order: upicks.length > 1 ? upicks.indexOf(ukey(c)) + 1 : 0 })),
+        ...m.unselect_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${m.select_cards.length + i}}' title="Chosen: click to take it back"`, where: zoneName(c), pressed: true, order: done > 1 ? i + 1 : 0 })),
+        ...m.select_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${i}}'`, where: zoneName(c), pressed: false })),
       ];
-      const ready = upicks.length ? n >= m.min && n <= m.max : m.can_finish;
       const g = tileGrid(tiles, "cf", filt, tiles.length);
-      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), `Choose ${m.min === m.max ? m.min : `${m.min} to ${m.max}`}. ${n} chosen.`,
-        `${g.input}${m.can_cancel && !n ? `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" id="confirmUpick" ${ready ? "" : "disabled"}>Confirm</button>`) + g.grid;
+      const sub = m.can_finish ? `${done} chosen. Choose more, or Confirm.` : done ? `${done} chosen. Choose the next one.` : `Choose ${m.min === m.max ? m.min : `${m.min} to ${m.max}`}.`;
+      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), sub,
+        `${g.input}${m.can_cancel && !done ? `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" data-answer='{"t":"index","index":null}' ${m.can_finish ? "" : "disabled"}>Confirm</button>`) + g.grid;
       break;
     }
     case "SELECT_PLACE": case "SELECT_DISFIELD":
@@ -758,6 +766,7 @@ function deckPop() {
   const s = work.setup, uni = s.main.mode === "universal";
   openPop(`<h3>Deck</h3><p>Where searches and draws come from. Your steps are replayed with it.</p>
     <span class="lbl">Main Deck</span><div class="seg"><button type="button" data-main="universal" aria-pressed="${uni}">Every card</button><button type="button" data-main="list" aria-pressed="${!uni}">My deck list</button></div>
+    ${uni && !(s.main as any).refill ? `<div class="warn">This combo uses the older Deck (every copy in it), which makes each step about 3× slower. <button type="button" class="linkish" id="toRefill">Switch to the faster Deck</button> (keeps your steps).</div>` : ""}
     ${uni ? `<span class="lbl">Copies of each card (capped by the format)</span><div class="seg">${[1, 2, 3].map((n) => `<button type="button" data-copies="${n}" aria-pressed="${(s.main as any).copies === n}">${n}</button>`).join("")}</div>`
     : `<label for="ydk">Deck list (.ydk text, or one passcode per line). Its #extra becomes your Extra Deck.</label><textarea id="ydk">${esc((s.main as any).cards.join("\n"))}</textarea>`}
     <span class="lbl">Extra Deck</span><div class="seg"><button type="button" data-extra="list" aria-pressed="${s.extra.mode === "list"}">My list + what my board can summon</button><button type="button" data-extra="all" aria-pressed="${s.extra.mode === "all"}">Every monster (slow)</button></div>
@@ -852,8 +861,6 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.card || b.dataset.pile) { const r = b.getBoundingClientRect(); cardMenu(b, r.right + 6, r.top); return; }
   if (b.dataset.pick != null) { const i = +b.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; renderAsk(); return; }
   if (b.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
-  if (b.dataset.upick != null) { const k = b.dataset.upick; upicks = upicks.includes(k) ? upicks.filter((x) => x !== k) : [...upicks, k]; lastError = ""; renderAsk(); return; }
-  if (b.id === "confirmUpick") { if (upicks.length) await sendUpicks(); else await answer({ t: "index", index: null }); return; }
   if (b.dataset.rmstep != null) { await removeStep(+b.dataset.rmstep); return; }
   if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
   if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
@@ -874,6 +881,7 @@ document.addEventListener("click", async (e) => {
   if (b.id === "combosBtn") return combosPop();
   if (b.id === "seedBtn") { await changeSetup((s) => { s.seed = 1 + Math.floor(Math.random() * 99999); }, "New shuffle: replaying your steps…"); return; }
   if (b.id === "undo") { await undo(); return; }
+  if (b.id === "toRefill") { await toRefill(); return; }
   if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...work.log.flatMap((l) => l.extra ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
   // popovers
   if (b.dataset.close != null) { closePop(); return; }
