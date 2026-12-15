@@ -17,6 +17,7 @@
     <button type="button" class="chip" id="deckBtn" aria-haspopup="dialog"><span class="k">Deck</span><b id="deckName">…</b></button>
     <button type="button" class="chip" id="seedBtn" title="New shuffle: replays your steps on a new seed"><span class="k">Seed</span><b id="seed">1</b>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/></svg></button>
+    <button type="button" class="chip" id="autoPos" aria-pressed="false" title="Auto: Special Summons are placed face-up in Attack Position (Defense when Attack isn't allowed) without asking. Normal Summons still ask."><span class="k">Summon position</span><b id="autoPosVal">Ask</b></button>
     <span class="spacer"></span>
     <span class="status" id="status" role="status"></span>
     <button type="button" class="btn" id="undo" title="Ctrl+Z"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4 2 7l3 3M2 7h8a4 4 0 0 1 0 8H8"/></svg>Undo</button>
@@ -37,8 +38,9 @@
     </div>
   </main>
 
-  <aside class="side" aria-label="Add cards to your hand">
-    <div class="head"><h2>Add to hand</h2><span id="addHint">Not a step</span></div>
+  <aside class="side" id="side" aria-label="Add cards to your hand">
+    <div class="head"><h2>Add to hand</h2><span id="addHint">Not a step</span>
+      <button type="button" class="iconbtn" id="sideClose" aria-controls="side" aria-expanded="true" aria-label="Hide the search" title="Hide the search (Esc)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button></div>
     <div class="search">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3 3"/></svg>
       <label class="sr" for="q">Search a card</label>
@@ -57,6 +59,7 @@
   </section>
 </div>
 
+<button type="button" class="sidelaunch" id="sideOpen" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3 3"/></svg>Add to hand</button>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="pop" id="pop" role="dialog" hidden></div>
 <div class="toast" id="toast" role="status"></div>

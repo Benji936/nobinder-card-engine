@@ -2,7 +2,7 @@
 // Card actions open from a right-click (or click) menu. The engine runs in sim.worker.ts.
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
-import { capture, play } from "./anim.ts";
+import { capture, play, rewind } from "./anim.ts";
 import { wantOf } from "../engine/remap.ts";
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
@@ -76,6 +76,11 @@ let lastError = "";
 let targets = new Map<string, any>();
 
 function save() { localStorage.setItem(STORE, JSON.stringify({ work, combos, banlistName })); }
+// view settings, apart from the combos: the search panel open or not, positions picked for you
+const UI = "nbsim.ui";
+let ui = { side: true, autoPos: false };
+try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI) ?? "{}") }; } catch { /* defaults */ }
+const saveUi = () => localStorage.setItem(UI, JSON.stringify(ui));
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE) ?? "null");
@@ -112,8 +117,9 @@ const regionOf = () => (/\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banl
 const effective = (s: SimSetup): SimSetup => ({ ...s, main: s.main.mode === "universal" && s.main.region ? { ...s.main, region: regionOf() } : s.main, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
 const shownLog = () => (viewAt == null ? work.log : work.log.slice(0, viewAt));
 
-/** Rebuild the duel from the setup and the log (or the part of it being looked at). */
+/** Rebuild the duel from the setup and the log (or the part of it being looked at). Going back, the cards of the dropped steps fly back. */
 async function rebuild(note = "Rebuilding the duel…") {
+  const shown = st?.steps.length ?? 0, prev = st;
   busy(note);
   const r = await call({ op: "replay", setup: effective(work.setup), log: shownLog() });
   if (r.error) { lastError = r.error === "TIMEOUT" ? "The engine did not answer in time and was restarted." : `Engine error: ${r.error}`; busy(null); render(); return; }
@@ -123,7 +129,12 @@ async function rebuild(note = "Rebuilding the duel…") {
     work.log = st.log; viewAt = null;
   }
   if (viewAt == null) { work.log = st.log; fullSteps = st.steps; }
+  // the same line, shorter: the steps it drops are undone on screen (rects read before the new board is drawn)
+  const back = prev && !st.diverged && st.steps.length < shown && st.steps.every((x: any, i: number) => JSON.stringify(prev.steps[i]?.answer) === JSON.stringify(x.answer))
+    ? rewind(prev.steps.slice(st.steps.length).flatMap((x: any) => x.events)) : [];
+  const rects = capture(back);
   work.updated = Date.now(); save(); busy(null); render();
+  play(back, rects, (c) => img(c));
 }
 
 async function answer(a: Answer) {
@@ -146,6 +157,36 @@ async function answer(a: Answer) {
   lastError = r.ok ? "" : "The engine refused that answer. Choose again.";
   work.log = st.log; work.updated = Date.now(); save(); busy(null); render();
   play(events, rects, (c) => img(c));
+  if (r.ok) await autoPosition();
+}
+
+/**
+ * With "Summon position: Auto", a position question is answered for you: face-up Attack, else face-up Defense (else what
+ * is allowed). Not for a Normal Summon (cards that may be Normal Summoned in Defense). The answer is logged like any other,
+ * so replays don't depend on the setting.
+ */
+async function autoPosition() {
+  const p: Prompt | null = st?.prompt;
+  if (!ui.autoPos || viewAt != null || p?.kind !== "SELECT_POSITION") return;
+  const gs = groups(st.steps), from = gs[gs.length - 1].start, a: any = st.steps[from]?.answer;
+  if (a?.t === "idle" && a.action === "summon" && !st.steps.slice(from).some((x: any) => x.events.some((e: any) => e.name === "SUMMONING"))) return;
+  const v = [1, 4, 8, 2].find((b) => p.msg.positions & b);
+  if (!v) return;
+  toast(`${nm(p.msg.code)}: ${{ 1: "face-up Attack", 4: "face-up Defense", 8: "face-down Defense", 2: "face-down Attack" }[v]} (auto)`);
+  await answer({ t: "position", position: v });
+}
+function renderAutoPos() {
+  $("autoPos").setAttribute("aria-pressed", String(ui.autoPos));
+  $("autoPosVal").textContent = ui.autoPos ? "Auto" : "Ask";
+}
+
+/** The search panel folds to a tab on the right edge (like the deck builder's); the field takes its room. Remembered. */
+function setSide(open: boolean, focus = true) {
+  ui.side = open; saveUi();
+  document.querySelector(".app")!.classList.toggle("noside", !open);
+  $("sideOpen").hidden = open;
+  $("sideOpen").setAttribute("aria-expanded", String(open)); $("sideClose").setAttribute("aria-expanded", String(open));
+  if (focus) (open ? $("q") : $("sideOpen")).focus();
 }
 
 /** Put a card in your hand without making a step: it rides on the last answer (or the starting hand) and is replayed. */
@@ -895,6 +936,8 @@ document.addEventListener("click", async (e) => {
   if (b.id === "combosBtn") return combosPop();
   if (b.id === "seedBtn") { await changeSetup((s) => { s.seed = 1 + Math.floor(Math.random() * 99999); }, "New shuffle: replaying your steps…"); return; }
   if (b.id === "undo") { await undo(); return; }
+  if (b.id === "sideClose" || b.id === "sideOpen") { setSide(b.id === "sideOpen"); return; }
+  if (b.id === "autoPos") { ui.autoPos = !ui.autoPos; saveUi(); renderAutoPos(); if (!document.body.classList.contains("busy")) await autoPosition(); return; }
   if (b.id === "toRefill") { await toRefill(); return; }
   if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...work.log.flatMap((l) => l.extra ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
   // popovers
@@ -939,7 +982,7 @@ document.addEventListener("input", (e) => {
   if (t.id === "cf") { const v = t.value, pos = t.selectionStart; renderAsk(); const el = document.getElementById("cf") as HTMLInputElement; el.value = v; el.focus(); el.setSelectionRange(pos, pos); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
+  if (e.key === "Escape") { if ((e.target as HTMLElement).closest?.(".side") && menu.hidden && pop.hidden) { setSide(false); return; } if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
 });
 
@@ -989,6 +1032,7 @@ document.addEventListener("error", (e) => {
   const [r, t, bl] = await Promise.all([fetch("data/cards.json").then((x) => x.json()), fetch("data/texts.json").then((x) => x.json()), fetch("data/banlists.json").then((x) => (x.ok ? x.json() : [])).catch(() => [])]);
   rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl;
   load();
+  setSide(ui.side, false); renderAutoPos();
   if (banlistName && !banlists.some((b) => b.name === banlistName)) banlistName = banlists[0]?.name ?? "";
   // combos from before keep their Extra Deck: adding Fusion Monsters changes what cards can do (Mausoleum's GY effect) and would cut their steps
   render();

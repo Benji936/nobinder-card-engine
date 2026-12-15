@@ -6,8 +6,6 @@
   --opp: #e58a7c; --opp-soft: rgba(224, 122, 107, .14);
   --panel: #0f1c17; --panel-2: #142520; --pop: #13241d;
   --r-s: 4px; --r-m: 8px;
-  /* field cards follow the window height so field + question + hand always fit */
-  --card-h: clamp(84px, calc((100vh - 52px - 132px - 54px - 72px - 176px - 60px) / 3), 172px); --card-w: calc(var(--card-h) * .686);
   --z-pop: 40; --z-menu: 50; --z-toast: 60;
 }
 * { box-sizing: border-box; }
@@ -22,7 +20,7 @@ img { display: block; }
 .muted { color: var(--ink-3); }
 .small { font-size: 13px; }
 
-.app { height: 100vh; display: grid; grid-template-rows: 52px 1fr 132px; grid-template-columns: 1fr 340px; grid-template-areas: "top top" "table side" "hist hist"; }
+.app { --side-w: 340px; height: 100vh; display: grid; grid-template-rows: 52px 1fr 132px; grid-template-columns: 1fr 340px; grid-template-areas: "top top" "table side" "hist hist"; }
 body.busy .table, body.busy .side, body.busy .hist { pointer-events: none; }
 body.busy .table { filter: saturate(.7); }
 
@@ -34,6 +32,7 @@ body.busy .table { filter: saturate(.7); }
 .chip:hover { border-color: var(--line-2); }
 .chip b { font-weight: 600; }
 .chip .k { color: var(--ink-3); }
+.chip[aria-pressed="true"] { border-color: var(--gold); background: var(--gold-soft); }
 .chip svg { width: 14px; height: 14px; }
 .spacer { flex: 1; }
 .status { color: var(--ink-3); font-size: 13px; white-space: nowrap; }
@@ -45,7 +44,10 @@ body.busy .table { filter: saturate(.7); }
 .linkish { border: 0; background: none; padding: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
 
 /* ---------- table ---------- */
-.table { grid-area: table; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; min-height: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
+/* field cards follow the window: 3 rows + question + hand fit the height (546px = top 52, steps 132, opponent 54, question 72,
+   hand 176, padding 60), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits beside the search */
+.table { --lock-h: 0px; --card-h: clamp(80px, min(calc((100vh - 546px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
+  grid-area: table; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; min-height: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
 .opp { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line); font-size: 14px; min-height: 53px; flex-wrap: wrap; }
 .opp .lbl { color: var(--opp); font-weight: 600; }
 .fg { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px; border-radius: var(--r-s); background: var(--opp-soft); border: 1px solid rgba(224, 122, 107, .35); }
@@ -54,9 +56,12 @@ body.busy .table { filter: saturate(.7); }
 .fg button { border: 0; background: none; padding: 2px 6px; color: var(--ink-2); }
 .addfg { border: 1px dashed var(--line-2); background: none; border-radius: var(--r-s); height: 32px; padding: 0 10px; color: var(--ink-2); }
 
-.mat { min-height: 0; align-self: center; justify-self: center; display: grid; grid-template-columns: repeat(7, var(--card-w)); grid-auto-rows: var(--card-h); gap: 12px 16px; padding: 10px 0; }
+.mat { min-height: 0; align-self: center; justify-self: center; display: grid; grid-template-columns: var(--card-w) repeat(5, var(--card-h)) var(--card-w); grid-auto-rows: var(--card-h); gap: 12px 16px; padding: 10px 0; }
 .z { position: relative; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--zone); display: grid; place-items: center; color: var(--ink-3); font: 600 12px/1 "Barlow Semi Condensed"; }
+.z { width: var(--card-w); justify-self: center; }
 .z.gap { visibility: hidden; }
+/* Defense: the same card turned 90°, in a zone turned with it */
+.z:has(> .cardbtn.def) { width: var(--card-h); height: var(--card-w); align-self: center; }
 .locks { display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; white-space: nowrap; padding: 6px 20px; border-bottom: 1px dashed var(--line); font-size: 12px; }
 .locks:empty { padding: 0; border: 0; } /* stays a grid row of 0 height */
 .locks .lbl { color: var(--opp); font-weight: 600; font-size: 13px; }
@@ -64,7 +69,7 @@ body.busy .table { filter: saturate(.7); }
 .locks li small { color: var(--ink-3); }
 .locks li { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 3px; border-radius: var(--r-s); background: var(--opp-soft); border: 1px solid rgba(224, 122, 107, .35); }
 .locks li img { width: 16px; height: 23px; border-radius: 2px; }
-.table.locked { --card-h: clamp(80px, calc((100vh - 52px - 132px - 54px - 72px - 176px - 60px - 41px) / 3), 172px); --card-w: calc(var(--card-h) * .686); }
+.table.locked { --lock-h: 41px; }
 .z.emz { border-style: dashed; }
 .z .n { position: absolute; bottom: 6px; right: 6px; font: 700 13px/1 Barlow; color: var(--ink); background: rgba(0, 0, 0, .6); padding: 2px 5px; border-radius: 3px; pointer-events: none; }
 button.z { padding: 0; }
@@ -76,7 +81,8 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .z .cardbtn:not(.empty):hover, .z .cardbtn:focus-visible { transform: translateY(-3px); filter: brightness(1.08); }
 .z .cardbtn:not(.empty):hover img { box-shadow: 0 8px 18px rgba(0, 0, 0, .6); }
 .cardbtn.act::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--gold); border-radius: 6px; pointer-events: none; }
-.cardbtn.def img { transform: rotate(90deg) scale(.7); }
+.cardbtn.def { width: var(--card-h); height: var(--card-w); }
+.cardbtn.def img, .cardbtn.def .noart { position: absolute; left: 50%; top: 50%; width: var(--card-w); height: var(--card-h); transform: translate(-50%, -50%) rotate(90deg); }
 .cardbtn.fd img { filter: brightness(.55); }
 .cardbtn .ov { position: absolute; top: 4px; right: 4px; padding: 0 5px; border-radius: 3px; background: var(--gold); color: var(--gold-ink); font: 700 11px/1.5 Barlow; }
 .cardbtn .stat { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 0 5px; border-radius: 3px; background: rgba(0, 0, 0, .7); font: 600 11px/1.5 Barlow; white-space: nowrap; }
@@ -134,8 +140,20 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 /* ---------- side: search ---------- */
 .side { grid-area: side; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 .side h2 { font: 700 15px/1 "Barlow Semi Condensed"; margin: 0; }
-.side .head { padding: 14px 16px 10px; display: flex; justify-content: space-between; align-items: baseline; }
-.side .head span { color: var(--ink-3); font-size: 13px; }
+.side .head { padding: 10px 8px 6px 16px; display: flex; gap: 8px; align-items: center; }
+.side .head span { color: var(--ink-3); font-size: 13px; margin-left: auto; }
+.iconbtn { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--r-m); background: none; color: var(--ink-2); }
+.iconbtn:hover { border-color: var(--line-2); color: var(--ink); }
+.iconbtn svg { width: 16px; height: 16px; }
+/* folded: a tab on the right edge (room kept for it: --side-w), the field takes the column */
+.app.noside { --side-w: 120px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; }
+.app.noside .side { display: none; }
+.side { animation: side-in .18s ease; }
+@keyframes side-in { from { transform: translateX(32px); opacity: 0; } }
+.sidelaunch { position: fixed; z-index: 30; right: 0; top: calc(52px + (100vh - 184px) / 2); transform: translateY(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 12px; border: 1px solid var(--line-2); border-right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: var(--panel-2); font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.sidelaunch:hover { border-color: var(--gold); }
+.sidelaunch[hidden] { display: none; }
+.sidelaunch svg { width: 16px; height: 16px; color: var(--ink-3); }
 .search { margin: 0 16px; position: relative; }
 .search input { width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: var(--r-m); border: 1px solid var(--line-2); background: var(--zone); }
 .search svg { position: absolute; left: 11px; top: 12px; width: 16px; height: 16px; color: var(--ink-3); }

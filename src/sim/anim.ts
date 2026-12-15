@@ -1,6 +1,6 @@
 // Animations for what an answer did, read from the engine's events: a card flies from where it was to where it went
-// (tinted by the destination), summons flash their zone, activations pulse the card. Only after answers, never after
-// undo / rebuild (those jump). Off with prefers-reduced-motion.
+// (tinted by the destination), summons flash their zone, activations pulse the card. Going back (undo, an earlier step)
+// flies the same cards back where they came from (`rewind`). Off with prefers-reduced-motion.
 type Where = { controller: number; location: number; sequence: number };
 
 const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
@@ -34,21 +34,27 @@ const END: Record<number, Keyframe> = {
   1: { opacity: 0.3 }, 64: { opacity: 0.3 }, // back into the Deck / Extra Deck
 };
 
+/** The card that fits a place, centred; a landscape place (Defense monster) holds it turned 90°. */
+function fit(r: DOMRect) {
+  const rot = r.width > r.height ? 90 : 0, [W, H] = rot ? [r.height, r.width] : [r.width, r.height];
+  const w = Math.min(W, H * 0.69) || 60;
+  return { w, h: w / 0.69, x: r.left + r.width / 2, y: r.top + r.height / 2, rot };
+}
+
 function fly(from: DOMRect, toEl: HTMLElement, html: string, delay: number, toLoc: number, ms: number) {
   const to = toEl.getBoundingClientRect();
   if (!from.width || !to.width) return;
+  const a = fit(from), b = fit(to);
   const g = document.createElement("div");
   g.className = "fly";
   g.innerHTML = html;
-  const w = Math.min(from.width, from.height * 0.69) || 60, h = w / 0.69;
-  Object.assign(g.style, { left: `${from.left + (from.width - w) / 2}px`, top: `${from.top + (from.height - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+  Object.assign(g.style, { left: `${a.x - a.w / 2}px`, top: `${a.y - a.h / 2}px`, width: `${a.w}px`, height: `${a.h}px` });
   document.body.append(g);
-  const tw = Math.min(to.width, to.height * 0.69), th = tw / 0.69;
-  const dx = to.left + (to.width - tw) / 2 - (from.left + (from.width - w) / 2), dy = to.top + (to.height - th) / 2 - (from.top + (from.height - h) / 2);
+  const dx = b.x - a.x, dy = b.y - a.y;
   // the card already drawn at the destination stays hidden until the flying one lands
   const landed = toEl.matches(".cardbtn") ? toEl : toEl.querySelector<HTMLElement>(".cardbtn");
   if (landed && toLoc !== 16 && toLoc !== 32 && toLoc !== 1 && toLoc !== 64) landed.style.visibility = "hidden";
-  g.animate([{ transform: "translate(0,0) scale(1)", opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(${tw / w})`, ...(END[toLoc] ?? {}) }],
+  g.animate([{ transform: `translate(0,0) rotate(${a.rot}deg) scale(1)`, opacity: 1 }, { transform: `translate(${dx}px,${dy}px) rotate(${b.rot}deg) scale(${b.w / a.w})`, ...(END[toLoc] ?? {}) }],
     { duration: ms, delay, easing: "cubic-bezier(.2,.7,.2,1)", fill: "both" }).finished
     .finally(() => { g.remove(); if (landed) landed.style.visibility = ""; });
 }
@@ -87,4 +93,14 @@ export function play(events: any[], from: (DOMRect | null)[], img: (code: number
         break;
     }
   });
+}
+
+/** Going back: the moves (and draws) of the steps being dropped, last first, each from where it went to where it came from. */
+export function rewind(events: any[]): any[] {
+  const out: any[] = [];
+  for (const e of [...events].reverse()) {
+    if (e.name === "MOVE") out.push({ ...e, from: e.to, to: e.from });
+    if (e.name === "DRAW") for (const c of [...(e.drawn ?? [])].reverse()) out.push({ name: "MOVE", card: c.code, from: { controller: e.player, location: 2, sequence: -1 }, to: { controller: e.player, location: 1, sequence: 0 } });
+  }
+  return out;
 }
