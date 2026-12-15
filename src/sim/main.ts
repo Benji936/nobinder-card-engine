@@ -110,7 +110,7 @@ function call(msg: any, ms = 180_000): Promise<any> {
 function busy(text: string | null) {
   document.body.classList.toggle("busy", !!text);
   const s = $("status"); s.classList.toggle("work", !!text);
-  s.textContent = text ?? (st ? `last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s · Deck ${st.deckSize.main.toLocaleString()}` : "");
+  s.textContent = s.title = text ?? (st ? `last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s · Deck ${st.deckSize.main.toLocaleString()}` : "");
 }
 // new combos (main.region set) only get cards released in the format's region; older ones keep their Deck so their steps replay
 const regionOf = () => (/\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
@@ -574,7 +574,7 @@ function renderSteps() {
     const l = answerLabel(steps[g.start]);
     const details = sub.slice(1).map((s: any) => answerLabel(s).text).join(", ");
     const tip = esc(`Step ${n}: ${l.text}${details ? `\n(${details})` : ""}${ev ? `\n${ev}` : ""}`);
-    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span></span></button><button type="button" class="rm" data-rmstep="${n}" aria-label="Remove step ${n}" title="Remove this step (the steps after it are kept when they still work)">✕</button></li>`;
+    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span></span></button><button type="button" class="rm" data-rmstep="${n}" aria-label="Remove step ${n}" title="Remove this step (the steps after it are kept when they still work)"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m2 2 6 6M8 2 2 8"/></svg></button></li>`;
   });
   const tail = st.prompt && viewAt == null ? `<li class="step next">Your next step goes here</li>` : st.ended && viewAt == null ? `<li class="step next">Turn over</li>` : "";
   $("steps").innerHTML = items.join("") + tail;
@@ -610,7 +610,7 @@ function renderSide() {
 function renderTop() {
   $("fmtName").textContent = banlistName || "No banlist";
   const s = work.setup;
-  $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}${s.main.refill ? " (1 in, refilled)" : ""}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
+  $("deckName").textContent = $("deckBtn").title = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}${s.main.refill ? " (1 in, refilled)" : ""}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
   $("seed").textContent = String(s.seed);
   ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
   $("combosBtn").textContent = `My combos (${combos.length})`;
