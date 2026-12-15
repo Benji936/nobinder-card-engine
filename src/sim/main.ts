@@ -318,9 +318,14 @@ function renderAsk() {
     }
     case "SELECT_UNSELECT_CARD": {
       const all = [...m.select_cards.map((c: any) => ({ c, on: false })), ...m.unselect_cards.map((c: any) => ({ c, on: true }))];
+      // Witness of the Ancient with every Synchro pulled in: 500+ cards, so the same filter as the other card choices
+      const filt = ((el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "").toLowerCase();
+      const shown = all.map((x, i) => ({ ...x, i })).filter(({ c, on }) => on || !filt || nm(c.code).toLowerCase().includes(filt));
       html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), `One at a time (${m.min}–${m.max}). Gold = chosen; click it to take it back.`,
-        m.can_finish || m.can_cancel ? `<button type="button" class="btn gold" data-answer='{"t":"index","index":null}'>${m.can_finish ? "Done" : "Cancel"}</button>` : "")
-        + `<ul class="cgrid">${all.map(({ c, on }, i) => `<li><button type="button" class="cand" data-answer='{"t":"index","index":${i}}' aria-pressed="${on}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span></button></li>`).join("")}</ul>`;
+        (all.length > 12 ? `<label class="sr" for="cf">Filter</label><input id="cf" type="search" placeholder="Filter the ${all.length} cards" value="${esc(filt)}">` : "")
+        + (m.can_finish || m.can_cancel ? `<button type="button" class="btn gold" data-answer='{"t":"index","index":null}'>${m.can_finish ? "Done" : "Cancel"}</button>` : ""))
+        + `<ul class="cgrid">${shown.slice(0, 80).map(({ c, on, i }) => `<li><button type="button" class="cand" data-answer='{"t":"index","index":${i}}' aria-pressed="${on}">${img(c.code)}<span>${esc(nm(c.code))}</span><span class="zn">${esc(zoneName(c))}</span></button></li>`).join("")}</ul>
+        ${shown.length > 80 ? `<p class="small muted">${shown.length - 80} more: type in the filter.</p>` : ""}`;
       break;
     }
     case "SELECT_PLACE": case "SELECT_DISFIELD":
@@ -517,7 +522,7 @@ function fxLine(): string {
   const what = (f: Fx) => f.targets == null ? "reading which Extra Deck monsters it can use…"
     : f.partial ? `you pick the Extra Deck monster (it depends on your choices; e.g. ${f.targets.slice(0, 2).map(nm).join(", ")})`
     : !f.targets.length ? "you pick the Extra Deck monster"
-    : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? " (you pick which)" : ""}`;
+    : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? (f.via === "activate" ? " (you pick which)" : " (adds them all)") : ""}`;
   const pick = fx.list.some((f) => f.via === "pick");
   return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="acts">${fx.list.map((f, i) =>
     `<li><button type="button" class="opt" data-fx="${i}">${img(f.code, 34, 50)}<div><b>${esc(nm(f.code))}</b> <span>${esc(f.via === "pick" ? "Add to this choice" : desc(f.description) || "Activate")} · ${esc(what(f))}</span></div></button>${i === fxPicking ? `<div id="fxPick" style="margin:6px 0 4px 44px"></div>` : ""}</li>`).join("")}</ul>${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
@@ -536,7 +541,10 @@ function mountFxPick() {
   (box.querySelector("input") as HTMLInputElement).focus();
 }
 async function useFx(f: Fx, i: number) {
-  if (f.targets?.length && f.targets.length <= PULL_ALL && !f.partial) { await pullAndUse(f, f.targets); return; }
+  // a choice or trigger (Witness of the Ancient: any Synchro) gets every monster it offers, then the engine's own list (with
+  // its filter) is the picker; an activation with hundreds of targets (Nadir Servant: any monster) asks which first
+  const all = f.targets?.length && !f.partial && (f.targets.length <= PULL_ALL || f.via === "pick" || f.via === "trigger");
+  if (all) { await pullAndUse(f, f.targets!); return; }
   fxPicking = fxPicking === i ? -1 : i; fxChosen = []; renderAsk();
 }
 async function pullAndUse(f: Fx, cards: number[]) {
