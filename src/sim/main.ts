@@ -57,7 +57,7 @@ const PHASE: Record<number, string> = { 1: "Draw Phase", 2: "Standby Phase", 4: 
 const STORE = "nbsim.v2";
 const newSetup = (): SimSetup => ({
   seed: 1 + Math.floor(Math.random() * 99999), hand: [], field: [], grave: [], banished: [], opponent: { field: [], activate: [] },
-  main: { mode: "universal", copies: 3, region: "TCG" }, extra: { mode: "list", cards: [], fusions: true }, banlist: null, top: [],
+  main: { mode: "universal", copies: 3, region: "TCG", refill: true }, extra: { mode: "list", cards: [], fusions: true }, banlist: null, top: [],
 });
 const EXAMPLE_HAND = [9674034, 80845034, 60764609, 24224830, 89023486];
 const EXAMPLE_EXTRA = [58071334, 2463794, 49867899, 46640168, 82135803, 2772337, 65741786, 29301450, 86066372];
@@ -350,7 +350,7 @@ function renderAsk() {
     default:
       html = bar(p.kind, "No panel for this question yet.", auto);
   }
-  el.innerHTML = viewing + who + html + (p.kind === "SELECT_IDLECMD" || p.kind === "SELECT_CHAIN" ? fxLine() : "") + chain + err;
+  el.innerHTML = viewing + who + html + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain + err;
   el.classList.toggle("big", !!el.querySelector(".cgrid, .acts"));
   if (fxPicking >= 0) mountFxPick();
   const h = document.getElementById("cbAnnounce");
@@ -477,24 +477,26 @@ function renderSide() {
 function renderTop() {
   $("fmtName").textContent = banlistName || "No banlist";
   const s = work.setup;
-  $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
+  $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}${s.main.refill ? " (1 in, refilled)" : ""}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
   $("seed").textContent = String(s.seed);
   ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
   $("combosBtn").textContent = `My combos (${combos.length})`;
 }
 
 // ---------- effects that need Extra Deck monsters the duel doesn't hold ----------
-interface Fx { code: number; description: number; targets: number[] | null; partial?: boolean }
+interface Fx { code: number; description: number; targets: number[] | null; partial?: boolean; via?: "activate" | "trigger" | "pick" }
+const FX_KINDS = new Set(["SELECT_IDLECMD", "SELECT_CHAIN", "SELECT_EFFECTYN", "SELECT_CARD", "SELECT_UNSELECT_CARD", "SELECT_SUM", "SELECT_TRIBUTE"]);
+let fxChosen: number[] = [];
 let fx: { key: string; list: Fx[] | null; done: boolean } = { key: "", list: null, done: false };
 let fxWorker: Worker | null = null, fxStarted = 0, fxPicking = -1;
 const PULL_ALL = 30; // more targets than this (Nadir Servant: any monster) and you pick the one to bring in
 const fxActs = (p: Prompt | null): any[] => (!p || p.opponent ? [] : p.kind === "SELECT_IDLECMD" ? p.msg.activates : p.kind === "SELECT_CHAIN" ? p.msg.selects : []);
 /** Starts the check in a second worker when the latest position changed; a running one is dropped (the worker is replaced). */
 function scheduleFx() {
-  if (!st?.prompt || viewAt != null || work.setup.extra.mode !== "list" || !fxActs(st.prompt).length && st.prompt.kind !== "SELECT_IDLECMD") return;
+  if (!st?.prompt || st.prompt.opponent || viewAt != null || work.setup.extra.mode !== "list" || !FX_KINDS.has(st.prompt.kind)) return;
   const key = JSON.stringify([effective(work.setup), work.log]);
   if (fx.key === key) return;
-  fx = { key, list: null, done: false }; fxPicking = -1;
+  fx = { key, list: null, done: false }; fxPicking = -1; fxChosen = [];
   // a check stuck in one long activation (OCGCore can't be interrupted) is killed; a short one finishes and keeps its warm duel
   if (fxStarted && Date.now() - fxStarted > 8000) { fxWorker?.terminate(); fxWorker = null; }
   fxWorker ??= new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
@@ -506,7 +508,7 @@ function scheduleFx() {
     fx.list = e.data.fx ?? fx.list ?? []; fx.done = !e.data.partial;
     if (!document.body.classList.contains("busy")) renderAsk();
   };
-  fxWorker.postMessage({ id, op: "fx", setup: effective(work.setup), log: work.log, have: fxActs(st.prompt).map((a) => `${a.code}|${a.description}`) });
+  fxWorker.postMessage({ id, op: "fx", setup: effective(work.setup), log: work.log, have: fxActs(st.prompt).map((a) => `${a.code}|${a.description}`), kind: st.prompt.kind });
 }
 function fxLine(): string {
   if (!fx.key || viewAt != null || !st?.prompt || st.prompt.opponent) return "";
@@ -515,30 +517,43 @@ function fxLine(): string {
   const what = (f: Fx) => f.targets == null ? "reading which Extra Deck monsters it can use…"
     : f.partial ? `you pick the Extra Deck monster (it depends on your choices; e.g. ${f.targets.slice(0, 2).map(nm).join(", ")})`
     : !f.targets.length ? "you pick the Extra Deck monster"
-    : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? " (you pick one)" : ""}`;
-  return `<p class="small muted" style="margin-top:8px">These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):</p><ul class="acts">${fx.list.map((f, i) =>
-    `<li><button type="button" class="opt" data-fx="${i}">${img(f.code, 34, 50)}<div><b>${esc(nm(f.code))}</b> <span>${esc(desc(f.description) || "Activate")} · ${esc(what(f))}</span></div></button>${i === fxPicking ? `<div id="fxPick" style="margin:6px 0 4px 44px"></div>` : ""}</li>`).join("")}</ul>${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
+    : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? " (you pick which)" : ""}`;
+  const pick = fx.list.some((f) => f.via === "pick");
+  return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="acts">${fx.list.map((f, i) =>
+    `<li><button type="button" class="opt" data-fx="${i}">${img(f.code, 34, 50)}<div><b>${esc(nm(f.code))}</b> <span>${esc(f.via === "pick" ? "Add to this choice" : desc(f.description) || "Activate")} · ${esc(what(f))}</span></div></button>${i === fxPicking ? `<div id="fxPick" style="margin:6px 0 4px 44px"></div>` : ""}</li>`).join("")}</ul>${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
 }
 /** The picker for an effect with many (or unknown) targets: only those it offers, or every allowed Extra Deck monster. */
 function mountFxPick() {
   const host = document.getElementById("fxPick"), f = fx.list?.[fxPicking];
   if (!host || !f) return;
   const allow = f.targets?.length && !f.partial ? new Set(f.targets) : null;
-  combobox(host, `Which Extra Deck monster for ${nm(f.code)}?`, (r) => (allow ? allow.has(r[0]) : (r[3] & EXTRA_T) !== 0 && limitOf(r[0]) > 0), (c) => pullAndUse(f, [c]));
-  (host.querySelector("input") as HTMLInputElement).focus();
+  // several can be picked (Witness of the Ancient places up to 3): they are listed, then brought in together
+  host.innerHTML = `<div></div><p class="small" style="margin:6px 0 0">${fxChosen.map((c) => `<button type="button" class="chip" data-fxdrop="${c}" aria-label="Remove ${esc(nm(c))}">${esc(nm(c))} ✕</button>`).join(" ")}</p>${fxChosen.length ? `<button type="button" class="btn gold" id="fxGo" style="margin-top:6px">Bring in ${fxChosen.length} and ${f.via === "pick" ? "choose" : "use"}</button>` : ""}`;
+  const box = host.firstElementChild as HTMLElement;
+  combobox(box, `Which Extra Deck monster for ${nm(f.code)}?`, (r) => !fxChosen.includes(r[0]) && (allow ? allow.has(r[0]) : (r[3] & EXTRA_T) !== 0 && limitOf(r[0]) > 0), (c) => { fxChosen.push(c); mountFxPick(); });
+  host.querySelectorAll<HTMLElement>("[data-fxdrop]").forEach((b) => b.addEventListener("click", () => { fxChosen = fxChosen.filter((c) => c !== +b.dataset.fxdrop!); mountFxPick(); }));
+  document.getElementById("fxGo")?.addEventListener("click", () => pullAndUse(f, fxChosen));
+  (box.querySelector("input") as HTMLInputElement).focus();
 }
 async function useFx(f: Fx, i: number) {
   if (f.targets?.length && f.targets.length <= PULL_ALL && !f.partial) { await pullAndUse(f, f.targets); return; }
-  fxPicking = fxPicking === i ? -1 : i; renderAsk();
+  fxPicking = fxPicking === i ? -1 : i; fxChosen = []; renderAsk();
 }
 async function pullAndUse(f: Fx, cards: number[]) {
   const inDeck = new Set([...(work.setup.extra.mode === "list" ? work.setup.extra.cards : []), ...work.log.flatMap((l) => l.extra ?? [])]);
   const add = cards.filter((c) => !inDeck.has(c)), last = work.log.at(-1);
   if (last) last.extra = [...(last.extra ?? []), ...add];
   else if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...add); // before your first answer: straight into the Extra Deck
-  fxPicking = -1;
+  fxPicking = -1; fxChosen = [];
   await rebuild(`Bringing ${cards.length} monster(s) into your Extra Deck…`);
-  const p = st?.prompt, i = fxActs(p).findIndex((a) => a.code === f.code && a.description === f.description);
+  const p = st?.prompt;
+  if (f.via === "pick") { toast(`${cards.length} monster(s) added to this choice`); return; }
+  if (f.via === "trigger") {
+    if (p?.kind === "SELECT_EFFECTYN" && p.msg.code === f.code) await answer({ t: "yesno", yes: true });
+    else toast(`The engine doesn't offer that effect of ${nm(f.code)} now. The monsters stay in your Extra Deck.`);
+    return;
+  }
+  const i = fxActs(p).findIndex((a) => a.code === f.code && a.description === f.description);
   if (i >= 0) await answer(p.kind === "SELECT_IDLECMD" ? { t: "idle", action: "activate", index: i } : { t: "index", index: i });
   else toast(`The engine no longer offers that effect of ${nm(f.code)}. The monsters stay in your Extra Deck.`);
 }
@@ -744,8 +759,8 @@ document.addEventListener("click", async (e) => {
   // popovers
   if (b.dataset.close != null) { closePop(); return; }
   if (b.id === "fmtApply") { banlistName = ($("fmtSel") as HTMLSelectElement).value; await changeSetup(() => {}); return; }
-  if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3, region: "TCG" } : { mode: "list", cards: [] }; deckPop(); return; }
-  if (b.dataset.copies) { work.setup.main = { mode: "universal", copies: +b.dataset.copies as 1 | 2 | 3 }; deckPop(); return; }
+  if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3, region: "TCG", refill: true } : { mode: "list", cards: [] }; deckPop(); return; }
+  if (b.dataset.copies) { work.setup.main = { mode: "universal", copies: +b.dataset.copies as 1 | 2 | 3, region: "TCG", refill: true }; deckPop(); return; }
   if (b.dataset.extra) { work.setup.extra = b.dataset.extra === "all" ? { mode: "all" } : { mode: "list", cards: [], fusions: true }; deckPop(); return; }
   if (b.dataset.rmextra) { (work.setup.extra as any).cards.splice(+b.dataset.rmextra, 1); deckPop(); return; }
   if (b.dataset.rmtop) { work.setup.top.splice(+b.dataset.rmtop, 1); deckPop(); return; }

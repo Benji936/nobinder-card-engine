@@ -74,7 +74,7 @@ export function play(events: any[], from: (DOMRect | null)[], img: (code: number
         break;
       }
       case "DRAW":
-        for (const c of e.cards ?? []) { const to = q("#hand li:last-child"); if (from[i] && to) { fly(from[i]!, to, c.code ? img(c.code) : `<span class="back"></span>`, t, 2, ms); t += gap; } }
+        for (const c of e.drawn ?? []) { const to = q("#hand li:last-child"); if (from[i] && to) { fly(from[i]!, to, c.code ? img(c.code) : `<span class="back"></span>`, t, 2, ms); t += gap; } }
         break;
       case "SUMMONING": case "SPSUMMONING": case "FLIPSUMMONING":
         pulse(placeEl(e), "fx-summon", t + ms * 0.6);

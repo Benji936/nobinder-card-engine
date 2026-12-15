@@ -34,8 +34,6 @@ export class History {
   /** deltas[i] turns the heap at points[i] into the heap at points[i + 1] (and back). */
   private deltas: { idx: Uint32Array; xor: Uint32Array }[] = [];
   private cur = 0;
-  /** The heap has moved past points[cur] by answers that were not recorded. */
-  private dirty = false;
   /** Every answer of the line the points belong to, and its steps (steps[i] = after i answers). */
   trunkLog: LogEntry[] = [];
   trunkSteps: Step[] = [];
@@ -59,7 +57,7 @@ export class History {
   /** After `s` answered: keep its line as the trunk, and optionally record the point it is at. */
   answered(s: SimSession, record: boolean) {
     this.trunkLog = [...s.log]; this.trunkSteps = [...s.steps];
-    if (!record) { this.dirty = true; return; }
+    if (!record) return;
     // a new point after the current one: later points belonged to another line (or are re-made by this one)
     this.points.length = this.cur + 1; this.deltas.length = this.cur;
     const live = words(this.heap());
@@ -70,12 +68,12 @@ export class History {
     this.copy = copy;
     this.deltas.push({ idx: Uint32Array.from(idx), xor: Uint32Array.from(xor) });
     this.points.push({ at: s.log.length, js: s.saveState(), board: boardHash(s) });
-    this.cur++; this.dirty = false;
+    this.cur++;
     while (this.size() > BUDGET && this.cur > 0 && this.points.length > 2) { this.points.shift(); this.deltas.shift(); this.cur--; }
   }
 
-  /** Put the heap back to the current point after something else used it (a summons check, unrecorded answers). */
-  resetHeap() { this.heap().set(new Uint8Array(this.copy.buffer, 0, Math.min(this.copy.byteLength, this.heap().byteLength))); this.dirty = false; }
+  /** Put the heap back to the current point. */
+  resetHeap() { this.heap().set(new Uint8Array(this.copy.buffer, 0, Math.min(this.copy.byteLength, this.heap().byteLength))); }
 
   private apply(d: { idx: Uint32Array; xor: Uint32Array }) {
     const live = words(this.heap()), copy = this.copy;
@@ -88,7 +86,9 @@ export class History {
    */
   seek(s: SimSession, k: number): boolean {
     if (k > this.trunkLog.length) return false;
-    if (this.dirty) this.resetHeap();
+    // the live heap is never exactly the copy (a board query after recording, unrecorded answers, a summons check), and
+    // XOR on top of other words mixes two states: start from the copy (~40 ms for 150 MB)
+    this.resetHeap();
     let target = -1;
     for (let i = 0; i < this.points.length; i++) if (this.points[i].at <= k) target = i;
     if (target < 0) return false; // before the oldest point kept
@@ -97,11 +97,10 @@ export class History {
     const p = this.points[this.cur];
     s.loadState(p.js, this.trunkSteps.slice(0, p.at + 1), this.trunkLog.slice(0, p.at));
     if (boardHash(s) !== p.board) return false;
-    // the few answers between that point and the target: played, not recorded (the next seek restores the copy first)
+    // the few answers between that point and the target: played, not recorded
     const trunkLog = this.trunkLog, trunkSteps = this.trunkSteps;
     for (let i = p.at; i < k; i++) {
       s.answer(trunkLog[i].answer, trunkLog[i].adds, trunkLog[i].extra);
-      this.dirty = true;
     }
     this.trunkLog = trunkLog; this.trunkSteps = trunkSteps; // seeking keeps the trunk: "back to the latest step" still works
     return true;

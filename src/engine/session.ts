@@ -23,7 +23,9 @@ export interface SimSetup {
   };
   /** Main Deck: every Main Deck card (copies each, capped by the banlist) or a list (a real deck). */
   /** `region`: only cards released there (cards.json `ot`: 1 OCG, 2 TCG, 3 both), so a TCG format has no OCG-only card. */
-  main: { mode: "universal"; copies: 1 | 2 | 3; region?: "TCG" | "OCG" } | { mode: "list"; cards: number[] };
+  /** `refill`: the Deck starts with 1 copy each (~4x faster engine steps) and a copy goes to the bottom whenever one leaves,
+   * up to `copies`; a single effect that takes two copies of one card at once only finds one. */
+  main: { mode: "universal"; copies: 1 | 2 | 3; region?: "TCG" | "OCG"; refill?: boolean } | { mode: "list"; cards: number[] };
   /**
    * Extra Deck: every Extra Deck monster once, or a list. Every idle prompt evaluates every Extra card's summon
    * procedure: measured ~1.8 s per idle prompt with all 2,175 (×1), minutes with ×3 (scripts/spike-sim.ts).
@@ -173,7 +175,12 @@ export class SimSession {
     const main: number[] = [], extra: number[] = [];
     if (s.main.mode === "universal") {
       const ot = s.main.region === "TCG" ? 2 : s.main.region === "OCG" ? 1 : 3;
-      for (const c of catalogueFor(this.env, "DECK")) if (this.env.db.get(c)![10] & ot) for (let i = Math.min(s.main.copies, this.allowed(c, used)); i > 0; i--) main.push(c);
+      if (s.main.refill) this.cap = new Map();
+      for (const c of catalogueFor(this.env, "DECK")) if (this.env.db.get(c)![10] & ot) {
+        const n = Math.min(s.main.copies, this.allowed(c, used));
+        if (this.cap && n > 1) this.cap.set(c, n);
+        for (let i = this.cap ? Math.min(n, 1) : n; i > 0; i--) main.push(c);
+      }
     } else {
       // a real deck: the hand and board come out of it when it holds them
       main.push(...s.main.cards);
@@ -222,6 +229,7 @@ export class SimSession {
         if (EVENT_TYPES.has(m.type)) step.events.push({ name: typeName(m.type), ...plain(m) });
         if (SELECT_TYPES.has(m.type)) prompt = m;
       }
+      if (this.cap) this.refill(messages as any[]);
       if (status === 0 || this.ended) { this.ended = true; this.prompt = null; break; }
       if (retry && !prompt && this.prompt) { this.prompt = { ...this.prompt, retry: true }; break; }
       if (!prompt) throw new Error(`engine waiting without a prompt; last: ${(messages as any[]).slice(-3).map((m) => typeName(m.type)).join(",")}`);
@@ -240,6 +248,21 @@ export class SimSession {
       break;
     }
     this.timing.lastStepMs = performance.now() - t0;
+  }
+
+  /** Refill Deck: each of your cards that left the Deck puts its next copy at the bottom (while the engine waits). */
+  private cap: Map<number, number> | null = null;
+  private refilled = new Map<number, number>();
+  private refill(messages: any[]) {
+    const out: number[] = [];
+    for (const m of messages) {
+      if (m.type === M.MOVE && m.from.controller === 0 && m.from.location === LOC.DECK && !(m.to.controller === 0 && m.to.location === LOC.DECK)) out.push(m.card);
+      else if (m.type === M.DRAW && m.player === 0) out.push(...m.drawn.map((d: any) => d.code));
+    }
+    for (const c of out) {
+      const n = this.refilled.get(c) ?? 0;
+      if (c && 1 + n < (this.cap!.get(c) ?? 1)) { this.duel.add(c, LOC.DECK, 0, POS.FACEDOWN_DEFENSE, 1); this.refilled.set(c, n + 1); }
+    }
   }
 
   /** Player 1 never acts on its own: it activates the pre-turn cards at its first chance, and passes otherwise. */
@@ -297,11 +320,11 @@ export class SimSession {
     return {
       prompt: this.prompt, ended: this.ended, diverged: this.diverged, deckSize: { ...this.deckSize },
       pendingActivate: [...this.pendingActivate], hint: this.hint, chain: [...this.chain], source: this.source, turns: this.turns,
-      errors: this.duel.errors.length,
+      errors: this.duel.errors.length, refilled: new Map(this.refilled),
     };
   }
   loadState(st: ReturnType<SimSession["saveState"]>, steps: Step[], log: LogEntry[]) {
-    Object.assign(this, { prompt: st.prompt, ended: st.ended, diverged: st.diverged, deckSize: { ...st.deckSize }, pendingActivate: [...st.pendingActivate], hint: st.hint, chain: [...st.chain], source: st.source, turns: st.turns });
+    Object.assign(this, { prompt: st.prompt, ended: st.ended, diverged: st.diverged, deckSize: { ...st.deckSize }, pendingActivate: [...st.pendingActivate], hint: st.hint, chain: [...st.chain], source: st.source, turns: st.turns, refilled: new Map(st.refilled) });
     this.duel.errors.length = Math.min(this.duel.errors.length, st.errors);
     this.steps = steps; this.log = log;
   }

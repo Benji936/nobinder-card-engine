@@ -43,7 +43,7 @@ const holder: { mirror: Mirror | null } = { mirror: null };
 let latestFx = 0;
 
 self.onmessage = async (ev: MessageEvent) => {
-  const { id, op, setup, answer, log, have } = ev.data as { id: number; op: "start" | "answer" | "replay" | "summons" | "fx"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[] };
+  const { id, op, setup, answer, log, have, kind } = ev.data as { id: number; op: "start" | "answer" | "replay" | "summons" | "fx"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[]; kind?: string };
   const t0 = performance.now();
   try {
     env ??= await ready;
@@ -77,7 +77,7 @@ self.onmessage = async (ev: MessageEvent) => {
         progress: (f) => { if (latestFx === id) postMessage({ id, partial: true, fx: f }); },
         stale: () => latestFx !== id,
         yieldEvery: () => new Promise((r) => setTimeout(r, 0)),
-      });
+      }, kind);
       if (latestFx !== id) return;
       postMessage({ id, ok: true, fx });
       // most of a check is the replay: replay this log now, while the user reads the board, so the next check only plays the new answers

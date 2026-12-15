@@ -57,6 +57,14 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
 - **Animations** (`src/sim/anim.ts`), only after an answer: each card that moved flies from its old place to its new
   one (greyed to the GY, fading when banished, shrinking back into the Deck/Extra Deck), summons flash their zone,
   activations pulse the card, flips and Sets turn. Faster when one answer moves many cards; off with reduced motion.
+- **Refill Deck** (new combos, `main.refill`): the Deck holds 1 copy of each card and the next copy goes to the bottom
+  whenever one leaves (search, draw, mill), up to the copies setting / banlist. ~3x faster answers (170 vs 520 ms for a
+  search). Limit: one effect taking two copies of the same card at once finds one. Older combos keep 3 real copies.
+- **Extra Deck check also covers triggers and card choices**: an optional trigger the pulled-in monsters would enable
+  (Witness of the Ancient summoned with no Synchro to place) is offered and answered "yes" after the pull; a card choice
+  that would list more Extra Deck monsters (Witness placing up to 3 Synchros) offers them, several can be picked.
+- Undo bug fixed: a seek now always writes the recorded copy back first. Board queries after recording change ~30
+  words, and XOR-ing deltas on top of them corrupted the duel ("memory access out of bounds", intermittent).
 - **Speed of one answer** is the engine's own work over the universal Deck (~36k cards at ×3): 0.2-1.7 s. ×1 would be
   ~4× faster but loses searching a second copy. New combos only get cards released in the format's region (no
   OCG-only card in TCG; Worlds keeps both).
