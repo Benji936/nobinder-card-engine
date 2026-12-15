@@ -28,13 +28,18 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
   contact fusions show in the Extra Deck menu, the others only through Fusion Spells and effects. Combos saved before
   keep it off, because the Fusion Monsters change what some cards can do (Mausoleum of White's GY effect) and would cut
   their steps. The side search also adds Extra Deck monsters to the Extra Deck, not as a step.
-- **Effects that use Extra Deck monsters you haven't added** (Blue-Eyes Spirit Dragon: "Special Summon 1 LIGHT Dragon
-  Synchro from your Extra Deck") are found automatically at each "Your move" and "Respond?": a second worker replays
-  the combo with every allowed Extra Deck monster pulled in on the last answer, lists the activations the real duel
-  lacks, and starts each (up to 3) to read the Extra Deck cards it offers. Using one pulls those cards in
-  (`LogEntry.extra`) and activates it. The first check replays the whole combo (~15 s for 37 answers); the worker then
-  keeps a duel at the latest answer, so the next checks take ~1 s. Pulling cards into the last answer invalidates
-  that duel, so the check after a pull is slow again.
+- **Effects that use Extra Deck monsters you haven't added** (Blue-Eyes Spirit Dragon, Rank-Up-Magic, Instant Fusion
+  in a combo without Fusions, Nadir Servant's "send 1 monster from your Extra Deck") are found automatically at each
+  "Your move" and "Respond?", from the first one on (`src/engine/extrafx.ts`, run in a second worker). It replays the
+  combo with every allowed Extra Deck monster pulled in on the last answer (in the setup before the first answer),
+  lists every activation the real duel lacks, then starts each one with the engine's default answers until a prompt
+  offers Extra Deck cards (cost, target or summon). Effects are listed as soon as they are found; their targets fill
+  in one by one. Using one with up to 30 targets pulls them all in (`LogEntry.extra`) and activates it; with more,
+  with targets not read yet, or when it asked for a choice first (which Xyz to rank up), you pick the monster.
+- Speed: the first check replays the whole combo (~15 s for 37 answers); the worker then keeps a duel at the latest
+  answer, so the next checks take ~1 s. Reading the targets of an effect after the first costs one more replay, and
+  some effects are slow to read with ~2000 monsters pulled in (Nadir Servant: ~40 s); a check stuck longer than 8 s
+  is dropped when you act. `scripts/probe-extra-fx.ts` checks five such effects.
   Opening the Extra Deck menu also checks every Extra Deck monster allowed by the format against your current board
   (`possibleSummons` in a separate duel, ~2 s) and lists the ones it could summon. Picking one puts it into the duel's
   Extra Deck (`LogEntry.extra`, not a step) and starts its summon. The check is approximate: face-up monsters in your
