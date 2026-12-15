@@ -634,6 +634,8 @@ function scheduleFx() {
     if (fx.key !== key) return;
     fx.list = d.fx ?? fx.list ?? []; fx.done = !d.partial;
     if (!document.body.classList.contains("busy")) renderAsk();
+    // then the Extra Deck menu's summons check (~3 s of engine time), so the menu opens at once; skipped if you act first
+    if (fx.done && st?.prompt?.kind === "SELECT_IDLECMD") setTimeout(() => { if (fx.key === key && viewAt == null) summonsFor(effective(work.setup), work.log); }, 1000);
   });
 }
 /** The second worker (Extra Deck checks). It keeps a warm duel (a cold one replays the whole combo): only a request stuck for minutes kills it. */
@@ -777,11 +779,21 @@ function renderPile() {
   if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
 }
 /** Every Extra Deck monster the current board can summon (separate check in the worker), listed under the Extra Deck menu. */
-let summonsMemo: { key: string; r: any } = { key: "", r: null };
+/** Summons check results by [setup, answers]: going back to a step reuses them, and a check still running is shared. */
+const summonsCache = new Map<string, Promise<any>>();
+function summonsFor(setup: SimSetup, log: LogEntry[]): Promise<any> {
+  const key = JSON.stringify([setup, log]);
+  let p = summonsCache.get(key);
+  if (!p) {
+    p = new Promise<any>((res) => fxPost({ op: "summons", setup, log }, res));
+    p.then((r) => { if (r.error) summonsCache.delete(key); });
+    summonsCache.set(key, p);
+    if (summonsCache.size > 64) summonsCache.delete(summonsCache.keys().next().value!);
+  }
+  return p;
+}
 async function moreSummons(have: Set<number>) {
-  const log = shownLog(), key = JSON.stringify([effective(work.setup), log]);
-  const r = summonsMemo.key === key ? summonsMemo.r : await new Promise<any>((res) => fxPost({ op: "summons", setup: effective(work.setup), log }, res));
-  if (!r.error) summonsMemo = { key, r };
+  const r = await summonsFor(effective(work.setup), shownLog());
   const host = document.getElementById("more"); if (!host || pileLoc !== 64) return;
   if (r.error) { host.innerHTML = `<p class="small muted sec">Board check failed: ${esc(r.error)}</p>`; return; }
   const f = pileFilter.toLowerCase();

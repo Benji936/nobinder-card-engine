@@ -47,6 +47,7 @@ let latestFx = 0;
 self.onmessage = async (ev: MessageEvent) => {
   const { id, op, setup, answer, log, have, kind, rest } = ev.data as { id: number; op: "start" | "answer" | "replay" | "summons" | "fx" | "remap"; setup?: SimSetup; answer?: Answer; log?: LogEntry[]; have?: string[]; kind?: string; rest?: { answer: Answer; adds?: number[]; extra?: number[]; want: Want }[] };
   const t0 = performance.now();
+  recordLast?.(); // a deferred History point goes first
   try {
     env ??= await ready;
     let ok = true;
@@ -82,8 +83,9 @@ self.onmessage = async (ev: MessageEvent) => {
       return;
     }
     if (op === "start" || op === "replay") {
-      goTo(setup!, log ?? []);
+      goTo(setup!, log ?? [], true);
       postMessage({ id, ok, state: state(session!, performance.now() - t0) });
+      setTimeout(() => recordLast?.(), 0); // after the reply is delivered: off the user's wait (adding a card)
     } else {
       if (!session) throw new Error("no session");
       ok = session.answer(answer!);
@@ -95,15 +97,25 @@ self.onmessage = async (ev: MessageEvent) => {
   }
 };
 
-/** Move the live duel to `L` on `setup`: restore memory to the longest prefix already played, or rebuild. */
-function goTo(setup: SimSetup, L: LogEntry[]) {
+/**
+ * Move the live duel to `L` on `setup`: restore memory to the longest prefix already played, or rebuild.
+ * `defer`: the History point of the last answer (~400 ms over a 150 MB heap) is left to `recordLast`, called after the reply.
+ */
+let recordLast: (() => void) | null = null;
+function goTo(setup: SimSetup, L: LogEntry[], defer = false) {
+  recordLast = null;
+  const rec = (every: number) => (n: number) => {
+    const s = session!, h = history;
+    if (defer && n === L.length) recordLast = () => { recordLast = null; h?.answered(s, true); };
+    else h?.answered(s, n % every === 0 || n >= L.length - 1);
+  };
   const key = keyOf(setup);
   if (session && history && key === sessionKey) {
     // same setup: move the duel to the longest prefix it already played, then play only what differs
     const k = history.common(L);
     if (history.seek(session, k)) {
       session.diverged = null;
-      session.replay(L, k, () => history!.answered(session!, true));
+      session.replay(L, k, rec(1));
       return;
     }
     console.warn("History: the restored duel differs from the recorded one; rebuilding it");
@@ -112,6 +124,7 @@ function goTo(setup: SimSetup, L: LogEntry[]) {
   session = fresh(setup); sessionKey = key;
   const heap = heapOf(env!);
   if (heap) history = new History(heap, session);
-  // every 4th answer is recorded: a later seek plays at most 3 answers from the nearest one
-  session.replay(L, 0, (n) => history?.answered(session!, n % 4 === 0 || n === L.length));
+  // every 4th answer is recorded: a later seek plays at most 3 answers from the nearest one. The one before the last is
+  // too: adding a card re-answers the last answer from there
+  session.replay(L, 0, rec(4));
 }
