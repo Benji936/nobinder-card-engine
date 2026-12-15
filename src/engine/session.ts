@@ -2,7 +2,7 @@
 // The response log is the source of truth: undo, branching and crash recovery all rebuild the duel and replay it.
 import { OcgMessageType as M, OcgResponseType as R, OcgHintType, OcgDuelMode, OcgPosition as POS, SelectIdleCMDAction as Idle } from "ocgcore-wasm";
 import type { OcgMessage, OcgResponse } from "ocgcore-wasm";
-import { Duel, LOC, type EngineEnv } from "./core.ts";
+import { Duel, LOC, TYPE, type EngineEnv } from "./core.ts";
 import { defaultResponse } from "./player.ts";
 import { catalogueFor } from "../api.ts";
 
@@ -27,7 +27,11 @@ export interface SimSetup {
    * Extra Deck: every Extra Deck monster once, or a list. Every idle prompt evaluates every Extra card's summon
    * procedure: measured ~1.8 s per idle prompt with all 2,175 (×1), minutes with ×3 (scripts/spike-sim.ts).
    */
-  extra: { mode: "all" } | { mode: "list"; cards: number[] };
+  /**
+   * `fusions`: also every Fusion Monster the format allows. They cost almost nothing (few have a summon procedure,
+   * so idle prompts barely notice them), and they make contact fusions and Fusion Spells work without a list.
+   */
+  extra: { mode: "all" } | { mode: "list"; cards: number[]; fusions?: boolean };
   /** code -> copies allowed (0, 1, 2). Unlisted cards: 3. Null = no banlist. */
   banlist: Record<string, number> | null;
   /** Codes to put on top of the Deck, first = top card. Turns Deck shuffling off for the whole duel. */
@@ -178,6 +182,7 @@ export class SimSession {
     } else {
       extra.push(...s.extra.cards);
       for (const p of s.field) { const i = extra.indexOf(p.code); if (i >= 0) extra.splice(i, 1); }
+      if (s.extra.fusions) for (const c of catalogueFor(this.env, "EXTRA")) if (this.env.db.get(c)![3] & TYPE.FUSION && !extra.includes(c) && this.allowed(c, used) > 0) extra.push(c);
     }
     const top = [...s.top];
     for (const c of top) { const i = main.indexOf(c); if (i >= 0) main.splice(i, 1); }

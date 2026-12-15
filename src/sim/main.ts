@@ -56,7 +56,7 @@ const PHASE: Record<number, string> = { 1: "Draw Phase", 2: "Standby Phase", 4: 
 const STORE = "nbsim.v2";
 const newSetup = (): SimSetup => ({
   seed: 1 + Math.floor(Math.random() * 99999), hand: [], field: [], grave: [], banished: [], opponent: { field: [], activate: [] },
-  main: { mode: "universal", copies: 3 }, extra: { mode: "list", cards: [] }, banlist: null, top: [],
+  main: { mode: "universal", copies: 3 }, extra: { mode: "list", cards: [], fusions: true }, banlist: null, top: [],
 });
 const EXAMPLE_HAND = [9674034, 80845034, 60764609, 24224830, 89023486];
 const EXAMPLE_EXTRA = [58071334, 2463794, 49867899, 46640168, 82135803, 2772337, 65741786, 29301450, 86066372];
@@ -154,12 +154,13 @@ async function removeAdded(c: number) {
   if (k >= 0) { work.setup.hand.splice(k, 1); await rebuild(); }
 }
 /** Put an Extra Deck monster from the board check into the duel's Extra Deck (not a step), then start its summon. */
-async function pullExtra(c: number) {
+async function pullExtra(c: number, summon = true) {
   closeMenu();
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; }
   const last = work.log.at(-1);
   if (last) last.extra = [...(last.extra ?? []), c]; else if (work.setup.extra.mode === "list") work.setup.extra.cards.push(c);
   await rebuild(`Bringing ${nm(c)} into your Extra Deck…`);
+  if (!summon) { toast(`${nm(c)} added to your Extra Deck`); return; }
   const i = st?.prompt?.kind === "SELECT_IDLECMD" ? st.prompt.msg.special_summons.findIndex((x: any) => x.code === c && x.location === 64) : -1;
   if (i >= 0) await answer({ t: "idle", action: "spsummon", index: i });
   else toast(`The engine doesn't allow ${nm(c)} here (the board check is approximate). It stays in your Extra Deck.`);
@@ -448,7 +449,7 @@ function renderSide() {
   if (q.length < 2) { list.innerHTML = `<li class="note">Type at least 2 letters. The card goes straight into your hand, without a step.</li>`; return; }
   const out: Row[] = [];
   for (const r of rows.values()) {
-    if (r[3] & T.TOKEN || r[1] || r[3] & EXTRA_T) continue;
+    if (r[3] & T.TOKEN || r[1]) continue;
     const t = r[3] & T.MONSTER ? "m" : r[3] & T.SPELL ? "s" : "t";
     if (f !== "all" && f !== t) continue;
     if (r[9].toLowerCase().includes(q) || String(r[0]) === q) out.push(r);
@@ -459,14 +460,15 @@ function renderSide() {
   list.innerHTML = out.slice(0, 40).map((r) => {
     const lim = limitOf(r[0]), used = inPlay(r[0]), full = used >= lim;
     return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used ? ` · ${used} in play` : ""}</div></div>
-      <button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? `${esc(banlistName)} allows ${lim}` : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button></li>`;
-  }).join("") || `<li class="note">No Main Deck card matches “${esc(q)}”.</li>`;
+      ${r[3] & EXTRA_T ? `<button type="button" data-addx="${r[0]}" ${!canAdd ? "disabled" : ""} title="${canAdd ? "Add to your Extra Deck, for effects that use it" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your Extra Deck">Extra</button>`
+        : `<button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? `${esc(banlistName)} allows ${lim}` : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button>`}</li>`;
+  }).join("") || `<li class="note">No card matches “${esc(q)}”.</li>`;
 }
 
 function renderTop() {
   $("fmtName").textContent = banlistName || "No banlist";
   const s = work.setup;
-  $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : s.extra.cards.length}`;
+  $("deckName").textContent = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
   $("seed").textContent = String(s.seed);
   ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
   $("combosBtn").textContent = `My combos (${combos.length})`;
@@ -653,6 +655,8 @@ document.addEventListener("click", async (e) => {
   if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
   if (b.dataset.pull) { await pullExtra(+b.dataset.pull); return; }
+  // shortcut: effects that pull from the Extra Deck (Spirit Dragon) need the target added by hand; automatic version = replay with every Extra monster on the last entry (~3-6 s) and diff the activations
+  if (b.dataset.addx) { await pullExtra(+b.dataset.addx, false); return; }
   if (b.dataset.unadd) { closeMenu(); await removeAdded(+b.dataset.unadd); return; }
   if (b.id === "example") { await changeSetup((s) => { s.hand = [...EXAMPLE_HAND]; if (s.extra.mode === "list" && !s.extra.cards.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c)); }, "Loading the example…"); return; }
   if (b.closest(".filters")) { document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderSide(); return; }
@@ -671,10 +675,10 @@ document.addEventListener("click", async (e) => {
   if (b.id === "fmtApply") { banlistName = ($("fmtSel") as HTMLSelectElement).value; await changeSetup(() => {}); return; }
   if (b.dataset.main) { work.setup.main = b.dataset.main === "universal" ? { mode: "universal", copies: 3 } : { mode: "list", cards: [] }; deckPop(); return; }
   if (b.dataset.copies) { work.setup.main = { mode: "universal", copies: +b.dataset.copies as 1 | 2 | 3 }; deckPop(); return; }
-  if (b.dataset.extra) { work.setup.extra = b.dataset.extra === "all" ? { mode: "all" } : { mode: "list", cards: [] }; deckPop(); return; }
+  if (b.dataset.extra) { work.setup.extra = b.dataset.extra === "all" ? { mode: "all" } : { mode: "list", cards: [], fusions: true }; deckPop(); return; }
   if (b.dataset.rmextra) { (work.setup.extra as any).cards.splice(+b.dataset.rmextra, 1); deckPop(); return; }
   if (b.dataset.rmtop) { work.setup.top.splice(+b.dataset.rmtop, 1); deckPop(); return; }
-  if (b.id === "exExtra") { work.setup.extra = { mode: "list", cards: EXAMPLE_EXTRA.filter((c) => rows.has(c)) }; deckPop(); return; }
+  if (b.id === "exExtra") { work.setup.extra = { mode: "list", cards: EXAMPLE_EXTRA.filter((c) => rows.has(c)), fusions: true }; deckPop(); return; }
   if (b.id === "deckApply") {
     const ydk = document.getElementById("ydk") as HTMLTextAreaElement | null;
     if (ydk) {
@@ -699,7 +703,7 @@ document.addEventListener("click", async (e) => {
   }
   if (b.dataset.open) { const c = combos.find((x) => x.id === b.dataset.open); if (c) { work = { ...structuredClone(c), id: "work" }; viewAt = null; closePop(); await rebuild(`Opening ${c.name}…`); } return; }
   if (b.dataset.delcombo) { const c = combos.find((x) => x.id === b.dataset.delcombo); if (c && confirm(`Delete “${c.name}”? This can't be undone.`)) { combos = combos.filter((x) => x !== c); save(); combosPop(); renderTop(); } return; }
-  if (b.id === "newCombo") { work = { id: "work", name: "", setup: { ...newSetup(), extra: work.setup.extra, main: work.setup.main }, log: [], updated: Date.now() }; viewAt = null; closePop(); await rebuild("Starting from an empty hand…"); return; }
+  if (b.id === "newCombo") { work = { id: "work", name: "", setup: { ...newSetup(), extra: work.setup.extra.mode === "list" ? { ...work.setup.extra, fusions: true } : work.setup.extra, main: work.setup.main }, log: [], updated: Date.now() }; viewAt = null; closePop(); await rebuild("Starting from an empty hand…"); return; }
 });
 document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
@@ -718,7 +722,7 @@ document.addEventListener("keydown", (e) => {
   rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl;
   load();
   if (banlistName && !banlists.some((b) => b.name === banlistName)) banlistName = banlists[0]?.name ?? "";
-  const s = work.setup;
+  // combos from before keep their Extra Deck: adding Fusion Monsters changes what cards can do (Mausoleum's GY effect) and would cut their steps
   render();
   await rebuild("Building the duel…");
 })();

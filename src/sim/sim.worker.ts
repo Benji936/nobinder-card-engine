@@ -46,12 +46,12 @@ self.onmessage = async (ev: MessageEvent) => {
     env ??= await ready;
     let ok = true;
     if (op === "summons") {
-      // every Extra Deck monster the current board could summon, checked in a separate duel (the sim keeps a small Extra Deck for speed)
+      // every Synchro/Xyz/Link monster the current board could summon (Fusion Monsters are already in the duel), checked in a separate duel (the sim keeps a small Extra Deck for speed)
       if (!session) throw new Error("no session");
       const b = session.board(), P = b.players[0];
       const up = (c: any) => c && c.position & 0x5;
       const ban = session.setup.banlist;
-      const pool = [...env.db.rows.values()].filter((r) => !r[1] && r[3] & 0x4802040 && (!ban || (ban[String(r[0])] ?? 3) > 0)).map((r) => r[0]);
+      const pool = [...env.db.rows.values()].filter((r) => !r[1] && r[3] & 0x4802000 && (!ban || (ban[String(r[0])] ?? 3) > 0)).map((r) => r[0]);
       const r = possibleSummons(env, P.monsters.filter(up).slice(0, 5).map((c: any) => c.code), {
         pool, opponentField: b.players[1].monsters.filter(up).map((c: any) => c.code),
         spellTrap: P.spells.slice(0, 5).map((c: any, seq: number) => (up(c) ? { code: c.code, seq } : null)).filter(Boolean) as any,

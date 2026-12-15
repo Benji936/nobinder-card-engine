@@ -23,7 +23,12 @@ One screen (2026-12-14 layout, mockup `mockups/v2/sim.html`):
   prompt offers it), or on the starting hand when there is no answer yet. Undo, going back and saved combos keep it.
   Allowed when it's your move; greyed out over the format's limit (counting copies in hand, field, GY, banished — the
   Deck keeps its own copies). `scripts/probe-add.ts` checks it in Node.
-- **Extra Deck**: the duel keeps a small Extra Deck (your list, empty by default) so each step stays under a second.
+- **Extra Deck**: the duel keeps a small Extra Deck (your list, empty by default) so each step stays under a second,
+  plus every Fusion Monster the format allows (`extra.fusions`, on for new combos; they cost ~0.03 s per idle prompt):
+  contact fusions show in the Extra Deck menu, the others only through Fusion Spells and effects. Combos saved before
+  keep it off, because the Fusion Monsters change what some cards can do (Mausoleum of White's GY effect) and would cut
+  their steps. Effects that Special Summon a Synchro/Xyz/Link from the Extra Deck (Blue-Eyes Spirit Dragon) need their
+  target added first: the side search adds Extra Deck monsters to the Extra Deck, not as a step.
   Opening the Extra Deck menu also checks every Extra Deck monster allowed by the format against your current board
   (`possibleSummons` in a separate duel, ~2 s) and lists the ones it could summon. Picking one puts it into the duel's
   Extra Deck (`LogEntry.extra`, not a step) and starts its summon. The check is approximate: face-up monsters in your
