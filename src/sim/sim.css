@@ -311,6 +311,29 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .ask .sec { margin: 14px 0 0; }
 .fxpick { margin: 10px 0 4px; padding: 10px; border-radius: var(--r-m); background: var(--zone); border: 1px solid var(--line); }
 
+/* ---------- Show: the field plays the combo; editing tools are hidden ---------- */
+.showbar { grid-area: hist; position: relative; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.showbar[hidden] { display: none; }
+.showbar .prog { position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--line); }
+.showbar .prog i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .3s ease; }
+.showbar .cap { flex: 1; min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: center; }
+.showbar .cap img, .showbar .cap .noimg { width: 30px; height: 44px; border-radius: 3px; object-fit: cover; }
+.showbar .cap .noimg { display: block; background: var(--zone); border: 1px solid var(--line); }
+.showbar .cap .i { display: block; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.showbar .cap .t { display: block; font: 600 17px/1.25 "Barlow Semi Condensed"; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.showbar .ctl { flex: none; display: flex; align-items: center; gap: 6px; }
+.showbar .iconbtn:disabled { opacity: .35; }
+.showbar .play { width: 44px; height: 44px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); }
+.showbar .play:hover { background: #edc266; border-color: #edc266; color: var(--gold-ink); }
+.showbar .seg { margin: 0 6px; }
+.showbar .seg button { flex: none; height: 32px; padding: 0 10px; font-variant-numeric: tabular-nums; }
+#showBtn svg { width: 12px; height: 12px; }
+.showing .app { grid-template-rows: 0 minmax(0, 1fr) 76px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; --side-w: 40px; }
+.showing :is(.top, .side, .hist, .ask, #pile, .menu, .pop, .sidelaunch, #addOpp, [data-rmopp], .handlbl br, .handlbl .hint) { display: none !important; }
+.showing .table { --card-h: clamp(80px, min(calc((100vh - 400px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - 136px) / 6.4)), 180px); }
+.showing :is(.cardbtn, .z, [data-pile]) { cursor: default; }
+.showing .cardbtn.act::after, .showing button.z.target { display: none; } /* no "you can act here" marks while watching */
+
 /* ---------- narrower windows ---------- */
 /* the actions on the right never leave the screen: the brand goes first, then the context chips shrink, then the bar scrolls */
 @media (max-width: 1280px) { .brand span { display: none; } }
@@ -365,4 +388,10 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
   #undo { font-size: 0; gap: 0; }
   .sidelaunch { font-size: 0; gap: 0; padding: 0 12px; top: auto; bottom: 146px; transform: none; } /* the name stays for screen readers */
   .sidelaunch svg { width: 18px; height: 18px; color: var(--ink-2); }
+  #showBtn { font-size: 0; gap: 0; }
+  .showing .app { grid-template-rows: 0 minmax(0, 1fr) auto; }
+  .showbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .showbar .cap { flex-basis: 100%; }
+  .showbar .ctl { width: 100%; justify-content: space-between; }
+  .showing .table { --card-h: clamp(44px, min(calc((100dvh - 420px - var(--lock-h)) / 3), calc((100vw - 40px) / 7.4)), 120px); }
 }

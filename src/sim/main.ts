@@ -362,7 +362,7 @@ function renderLocks() {
 
 function renderHand() {
   const H = st.board.players[0].hand;
-  $("handLbl").innerHTML = `<b>Hand ${H.length}</b><br>Right-click (or click) a card for its actions`;
+  $("handLbl").innerHTML = `<b>Hand ${H.length}</b><br><span class="hint">Right-click (or click) a card for its actions</span>`;
   $("hand").classList.toggle("many", H.length > 7);
   $("hand").innerHTML = H.length
     ? H.map((c: any) => `<li>${cardBtn(c, `0.2.${c.sequence}`)}</li>`).join("")
@@ -600,6 +600,84 @@ async function stepBy(d: number) {
   await rebuild(viewAt == null ? "Back to the latest step…" : `Going to step ${n}…`);
 }
 
+// ---------- Show: plays the combo from the start without the editing tools ----------
+// It only moves `viewAt` (like clicking a step) and puts it back on exit: the log is never changed.
+let show: { back: number | null; playing: boolean; timer: number } | null = null;
+let showSpeed = 1;
+const SHOW_MS = 1800; // time on each step at 1×, after its moves have been drawn
+const isBusy = () => document.body.classList.contains("busy");
+const showSteps = () => (fullSteps.length ? fullSteps : st.steps);
+const showAt = () => groupOf(groups(showSteps()), viewAt ?? showSteps().length - 1);
+const untilIdle = async () => { while (isBusy()) await new Promise((r) => setTimeout(r, 40)); };
+/** Rebuild without flying the dropped steps' cards back (entering and leaving the show jump, they don't rewind). */
+async function rebuildStill(note: string) { const keep = st; st = null; await rebuild(note); if (!st) { st = keep; render(); } }
+
+async function showGo(n: number): Promise<boolean> {
+  if (!show || isBusy()) return false;
+  const steps = showSteps(), gs = groups(steps), cur = showAt();
+  if (n < 0 || n >= gs.length || n === cur) return false;
+  // forward: the moves of the steps in between, from the board still on screen (going back, rebuild rewinds them itself)
+  const fwd = n > cur ? steps.slice(gs[cur].end + 1, gs[n].end + 1).flatMap((x: any) => x.events) : [];
+  const rects = capture(fwd);
+  viewAt = gs[n].end >= steps.length - 1 ? null : gs[n].end;
+  await rebuild(`Step ${n}…`);
+  play(fwd, rects, (c) => img(c)); // hook: the forward-step animation from sim-fwd-anim can replace these lines
+  renderShow();
+  return true;
+}
+function showTick() {
+  if (!show) return;
+  clearTimeout(show.timer);
+  if (!show.playing) return;
+  show.timer = window.setTimeout(async () => {
+    if (!show?.playing) return;
+    if (showAt() >= groups(showSteps()).length - 1 || !(await showGo(showAt() + 1))) { if (show && !isBusy()) show.playing = false; }
+    renderShow(); showTick();
+  }, SHOW_MS / showSpeed);
+}
+function showPlay(on: boolean) {
+  if (!show) return;
+  show.playing = on;
+  // play at the end starts over
+  if (on && showAt() >= groups(showSteps()).length - 1) { showGo(0).then(() => { renderShow(); showTick(); }); return; }
+  renderShow(); showTick();
+}
+async function showStep(d: number) { if (!show) return; show.playing = false; clearTimeout(show.timer); await showGo(showAt() + d); renderShow(); }
+async function showStart() {
+  if (show || !st || isBusy()) return;
+  closeMenu(); closePile(); closePop(); hidePeek();
+  show = { back: viewAt, playing: true, timer: 0 };
+  document.body.classList.add("showing"); $("showbar").hidden = false;
+  const steps = showSteps(), first = groups(steps)[0].end;
+  const v = first >= steps.length - 1 ? null : first;
+  if (v !== viewAt) { viewAt = v; await rebuildStill("Going to the start…"); }
+  renderShow(); $("showPlay").focus(); showTick();
+}
+async function showEnd() {
+  if (!show) return;
+  const back = show.back; clearTimeout(show.timer); show = null;
+  await untilIdle();
+  document.body.classList.remove("showing"); $("showbar").hidden = true;
+  if (viewAt !== back) { viewAt = back; await rebuildStill("Back to the editor…"); } else render();
+  $("showBtn").focus();
+}
+function renderShow() {
+  if (!show || !st) return;
+  const steps = showSteps(), gs = groups(steps), n = showAt(), last = gs.length - 1;
+  const l = n > 0 ? answerLabel(steps[gs[n].start]) : null;
+  $("showCap").innerHTML = (l?.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`)
+    + `<span><span class="i">${n === 0 ? "Start" : `Step ${n} of ${last}`}${n === last && n > 0 ? " · end" : ""}</span><span class="t">${esc(l ? l.text : `${work.setup.hand.length} card(s) in hand`)}</span></span>`;
+  $("showProg").style.width = `${last ? (n / last) * 100 : 100}%`;
+  const p = $("showPlay"), playing = show.playing;
+  p.setAttribute("aria-label", playing ? "Pause" : n >= last ? "Play again from the start" : "Play");
+  p.innerHTML = playing ? `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg>`
+    : n >= last && last ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.5M3 2v3h3"/></svg>`
+    : `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>`;
+  ($("showPrev") as HTMLButtonElement).disabled = n <= 0;
+  ($("showNext") as HTMLButtonElement).disabled = n >= last;
+  document.querySelectorAll("#showbar [data-speed]").forEach((x) => x.setAttribute("aria-pressed", String(+(x as HTMLElement).dataset.speed! === showSpeed)));
+}
+
 function renderSide() {
   const canAdd = !!st && (!work.log.length || viewAt != null || (st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent));
   $("addHint").textContent = canAdd ? "Not a step" : "When it's your move";
@@ -821,7 +899,7 @@ async function moreSummons(have: Set<number>) {
 }
 document.addEventListener("contextmenu", (e) => {
   const el = (e.target as HTMLElement).closest("[data-card],[data-pile]") as HTMLElement | null;
-  if (!el || !st) return;
+  if (!el || !st || show) return;
   e.preventDefault();
   cardMenu(el, e.clientX, e.clientY);
 });
@@ -950,6 +1028,14 @@ document.addEventListener("click", async (e) => {
   if (pileLoc != null && !t.closest("#pile,.menu,[data-pile]")) closePile();
   if (!t.closest(".pop") && !t.closest("#fmtBtn,#deckBtn,#addOpp,#saveBtn,#combosBtn")) closePop();
   if (!b || b.disabled) return;
+  if (show) {
+    if (b.id === "showPlay") showPlay(!show.playing);
+    else if (b.id === "showPrev" || b.id === "showNext") await showStep(b.id === "showPrev" ? -1 : 1);
+    else if (b.dataset.speed) { showSpeed = +b.dataset.speed; renderShow(); showTick(); }
+    else if (b.id === "showExit") await showEnd();
+    return;
+  }
+  if (b.id === "showBtn") { await showStart(); return; }
   if (b.dataset.answer) { closeMenu(); await answer(JSON.parse(b.dataset.answer)); return; }
   if (b.id === "pileClose") { closePile(); return; }
   if (b.dataset.pileact) { const os = offersIn(pileLoc!).filter((o) => key(o.card) === b.dataset.pileact); const r = b.getBoundingClientRect(); openMenu(`<div class="grp">${esc(nm(os[0].card.code))}</div>${menuItems(os)}`, r.right + 6, r.top, b); return; }
@@ -1029,6 +1115,14 @@ document.addEventListener("input", (e) => {
   if (t.id === "cf") { const v = t.value, pos = t.selectionStart; renderAsk(); const el = document.getElementById("cf") as HTMLInputElement; el.value = v; el.focus(); el.setSelectionRange(pos, pos); }
 });
 document.addEventListener("keydown", (e) => {
+  if (show) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") showEnd();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") showStep(e.key === "ArrowLeft" ? -1 : 1);
+    else if (e.key === " " && !(e.target as HTMLElement).closest?.("button")) showPlay(!show.playing); // on a button, Space presses it
+    else return;
+    e.preventDefault(); return;
+  }
   if (e.key === "Escape") { if ((e.target as HTMLElement).closest?.(".side") && menu.hidden && pop.hidden) { setSide(false); return; } if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
 
