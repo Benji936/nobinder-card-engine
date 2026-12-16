@@ -393,19 +393,6 @@ function renderOpp() {
     <span class="spacer"></span><span class="muted small">They never respond during your turn</span>`;
 }
 
-/** One look for every card you pick from: image, name, where it is, an optional line; chosen = gold edge + check. */
-interface Tile { code: number; attr: string; where?: string; detail?: string; pressed?: boolean; badge?: string; order?: number }
-const tile = (t: Tile) => `<li><button type="button" class="cand${t.pressed ? " on" : ""}" data-code="${t.code}" ${t.attr}${t.pressed != null ? ` aria-pressed="${!!t.pressed}"` : ""}>${img(t.code)}<span class="nm">${esc(nm(t.code))}</span>${t.where ? `<span class="zn">${esc(t.where)}</span>` : ""}${t.detail ? `<span class="dt">${esc(t.detail)}</span>` : ""}${t.badge ?? ""}${t.order ? `<b class="ord">${t.order}</b>` : ""}</button></li>`;
-const CAP = 80;
-/** The tiles under a filter (shown past 12 cards). `filterId` keeps the typed text across redraws. */
-function tileGrid(tiles: Tile[], filterId: string, filter: string, total: number) {
-  const f = filter.toLowerCase(), shown = f ? tiles.filter((t) => t.pressed || nm(t.code).toLowerCase().includes(f)) : tiles;
-  return {
-    input: total > 12 ? `<label class="sr" for="${filterId}">Filter</label><input id="${filterId}" type="search" placeholder="Filter the ${total} cards" value="${esc(filter)}">` : "",
-    grid: `<ul class="cgrid">${shown.slice(0, CAP).map(tile).join("")}</ul>${shown.length > CAP ? `<p class="small muted">${shown.length - CAP} more: type in the filter.</p>` : !shown.length ? `<p class="small muted">No card matches.</p>` : ""}`,
-  };
-}
-
 /** Engine questions (and the pile viewer, keyed "pile:<loc>") open in a modal over the field (the rest of the page goes inert); `null` closes it. */
 let dlgFor: unknown = null, dlgBack: HTMLElement | null = null;
 const dlgFocusables = () => [...$("dlg").querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']),input,[tabindex='0']")];
@@ -422,7 +409,7 @@ function setDlg(p: unknown, html = "") {
   const fresh = dlgFor !== p, was = $("dlg").contains(document.activeElement) ? dlgKey(document.activeElement as HTMLElement) : null;
   dlg.innerHTML = html; wrap.hidden = false; app.inert = true; dlgFor = p;
   dlg.querySelector(".q b")?.setAttribute("id", "dlgQ");
-  dlg.classList.toggle("wide", !!dlg.querySelector(".cgrid, .acts"));
+  dlg.classList.toggle("wide", !!dlg.querySelector(".acts"));
   dlg.classList.toggle("fanmode", !!dlg.querySelector(".fan"));
   // a new question: its current fan card, else its first answer (not "Back to the latest step" / "Undo"); a redraw of the same one keeps your place
   const fs = dlgFocusables();
@@ -436,7 +423,7 @@ function renderAsk() {
   const chain = chainCards.length ? `<div class="chain">Chain: ${chainCards.map((c: any, i: number) => `<span class="${c.controller ? "opp" : ""}">${i + 1}. ${esc(nm(c.code))}</span>`).join("")}</div>` : "";
   const viewing = viewAt != null ? `<div class="row" style="margin-bottom:8px"><p class="q"><b>You're looking at step ${groupOf(groups(fullSteps), viewAt)}.</b><small>Act here to try something else: the steps after it are dropped (save the combo first to keep them).</small></p><button type="button" class="btn" id="latest">Back to the latest step</button></div>` : "";
   // the docked strip: what's left when no dialog is open (step being looked at, errors, Extra Deck effects, zone choice)
-  const dock = (html: string, cls = "") => { el.className = "ask" + cls; el.innerHTML = html; el.hidden = !html; el.classList.toggle("big", !!el.querySelector(".cgrid, .acts")); };
+  const dock = (html: string, cls = "") => { el.className = "ask" + cls; el.innerHTML = html; el.hidden = !html; el.classList.toggle("big", !!el.querySelector(".acts")); };
   const turnBtn = (t: string, action: string, label: string) => `<button type="button" class="btn" data-answer='{"t":"${t}","action":"${action}"}'>${label}</button>`;
   $("turn").innerHTML = p?.kind === "SELECT_IDLECMD" ? (p.msg.to_bp ? turnBtn("idle", "bp", "Battle Phase") : "") + (p.msg.to_ep ? turnBtn("idle", "ep", "End the turn") : "")
     : p?.kind === "SELECT_BATTLECMD" ? turnBtn("battle", "m2", "Main Phase 2") + turnBtn("battle", "ep", "End the turn") : "";
@@ -446,21 +433,38 @@ function renderAsk() {
   const auto = `<button type="button" class="linkish" data-auto="1">Let the engine choose</button>`;
   const m = p.msg;
   const bar = (q: string, sub: string, buttons: string, lead = src) => `<div class="row">${lead}<p class="q"><b>${q}</b>${sub ? `<small>${sub}</small>` : ""}</p>${buttons}</div>`;
-  let html = "", fanPick: (Fan & { title: string; sub: string; buttons: string }) | null = null;
+  let html = "", fanPick: (Fan & { title: string; sub: string; buttons: string; lead?: string }) | null = null;
+  const yes = (v: boolean): Answer => ({ t: "yesno", yes: v });
   switch (p.kind) {
     case "SELECT_IDLECMD": case "SELECT_BATTLECMD": break; // the turn buttons in the field's corner
-    case "SELECT_CHAIN":
-      html = bar(m.forced ? "Activate a mandatory effect" : "Respond?", m.forced ? "One of these must be activated." : "You can chain one of these, or not.", m.forced ? "" : `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Don't respond</button>`, "")
-        + `<ul class="cgrid">${m.selects.map((c: any, i: number) => tile({ code: c.code, attr: `data-answer='{"t":"index","index":${i}}'`, where: zoneName(c), detail: desc(c.description) || "Activate" })).join("")}</ul>`;
-      break;
-    case "SELECT_EFFECTYN": case "SELECT_YESNO": {
-      const q = p.kind === "SELECT_EFFECTYN" ? `Use the effect of ${nm(m.code)}?` : desc(m.description) || "Yes or no?";
-      html = bar(esc(q), p.kind === "SELECT_EFFECTYN" ? esc(desc(m.description)) : "", `<button type="button" class="btn gold" data-answer='{"t":"yesno","yes":true}'>Yes</button><button type="button" class="btn" data-answer='{"t":"yesno","yes":false}'>No</button>`, p.kind === "SELECT_EFFECTYN" ? img(m.code, 34, 50) : src);
+    case "SELECT_CHAIN": {
+      // each card you can chain (one card, several effects = several buttons by its big card); Don't respond in the footer
+      const by = new Map<string, FanCard>();
+      m.selects.forEach((c: any, i: number) => {
+        const k = key(c);
+        if (!by.has(k)) by.set(k, { code: c.code, group: locGroup(c.location), where: zoneName(c), acts: [] });
+        by.get(k)!.acts!.push({ label: m.forced ? "Activate" : "Chain it", detail: desc(c.description), answer: { t: "index", index: i }, card: c });
+      });
+      fanPick = { cards: byLoc([...by.values()]), idle: true, lead: "", title: m.forced ? "Activate a mandatory effect" : "Respond?", sub: m.forced ? "One of these must be activated." : "You can chain one of these, or not.",
+        buttons: m.forced ? "" : `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Don't respond</button>` };
       break;
     }
-    case "SELECT_OPTION":
-      html = bar("Choose an option", "", "") + `<ul class="acts">${m.options.map((o: number, i: number) => `<li><button type="button" class="opt" style="grid-template-columns:1fr" data-answer='{"t":"index","index":${i}}'><b>${esc(desc(o) || `Option ${i + 1}`)}</b></button></li>`).join("")}</ul>`;
+    case "SELECT_EFFECTYN": case "SELECT_YESNO": {
+      const q = p.kind === "SELECT_EFFECTYN" ? `Use the effect of ${nm(m.code)}?` : desc(m.description) || "Yes or no?";
+      const code = p.kind === "SELECT_EFFECTYN" ? m.code : p.source;
+      // the card asking, big with its text, Yes / No beside it; a yes/no with no card keeps the plain bar
+      if (code && rows.has(code)) fanPick = { cards: [{ code, group: "", note: "", acts: [{ label: "Yes", detail: p.kind === "SELECT_EFFECTYN" ? desc(m.description) : "", answer: yes(true), card: null }, { label: "No", detail: "", answer: yes(false), card: null }] }], idle: true, lead: "", title: q, sub: "", buttons: "" };
+      else html = bar(esc(q), "", `<button type="button" class="btn gold" data-answer='{"t":"yesno","yes":true}'>Yes</button><button type="button" class="btn" data-answer='{"t":"yesno","yes":false}'>No</button>`);
       break;
+    }
+    case "SELECT_OPTION": {
+      // options come from one card's effect strings (code << 20 | n): that card big, the options as equal buttons beside it
+      const code = p.source || Math.floor((m.options.find((o: number) => o >= 2 ** 20) ?? 0) / 2 ** 20);
+      const opts: Offer[] = m.options.map((o: number, i: number) => ({ label: desc(o) || `Option ${i + 1}`, detail: "", answer: { t: "index", index: i }, card: null }));
+      if (code && rows.has(code)) fanPick = { cards: [{ code, group: "", note: "", acts: opts, even: true }], idle: true, lead: "", title: "Choose an option", sub: "", buttons: "" };
+      else html = bar("Choose an option", "", "") + `<ul class="acts">${opts.map((o) => `<li><button type="button" class="opt" style="grid-template-columns:1fr" data-answer='${esc(JSON.stringify(o.answer))}'><b>${esc(o.label)}</b></button></li>`).join("")}</ul>`;
+      break;
+    }
     case "SELECT_CARD": case "SELECT_TRIBUTE": case "SELECT_SUM": {
       const cands = m.selects, must = p.kind === "SELECT_SUM" ? m.selects_must : [], sumK = p.kind === "SELECT_SUM";
       const min = sumK ? 1 : m.min, max = sumK ? cands.length : m.max, full = picks.length >= max;
@@ -518,14 +522,25 @@ function renderAsk() {
   }
   const body = viewing + who + html + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain;
   const undoLink = viewAt ?? work.log.length ? `<button type="button" class="linkish" data-undo="1">Undo<span class="long"> the last step (Ctrl+Z)</span></button>` : "";
+  const fxF = fxPicking >= 0 ? fx.list?.[fxPicking] : null;
+  if (fxF && fxGrid(fxF) && !show) {
+    // which Extra Deck monsters to bring in for an effect: a multi-pick fan; Back (Esc) returns to the question
+    const ts = [...fxF.targets!].sort(byKind), fresh = dlgFor !== `fx:${fxPicking}`;
+    if (fresh) fanQ = "";
+    pileLoc = null;
+    setDlg(`fx:${fxPicking}`, fanBody({ cards: ts.map((c) => ({ code: c, group: edKind(c), where: "Extra Deck", on: fxChosen.includes(c), pick: `data-fxtoggle="${c}"` })), pick: { min: 1, max: ts.length, chosen: fxChosen.map((c) => ({ code: c, attr: `data-fxtoggle="${c}"` })) } },
+      `<header class="fhead">${img(fxF.code, 34, 50)}<h2 id="dlgQ">Which Extra Deck monsters for ${esc(nm(fxF.code))}?</h2><span class="h-sp"></span>${ts.length > 8 ? findBox() : ""}</header>`,
+      `<footer class="pickbar"><p class="sub">They go into your Extra Deck (not a step), then ${fxF.via === "pick" ? "you choose" : "the effect is used"}.</p><button type="button" class="btn" id="fxBack" data-cancel="1">Back</button><span class="count">${fxChosen.length}</span><button type="button" class="btn gold" id="fxGoFan" ${fxChosen.length ? "" : "disabled"}>Bring in ${fxChosen.length || ""} and ${fxF.via === "pick" ? "choose" : "use"}</button></footer>`, "", fresh));
+    dock(""); fanFocus(fanCur, false, false); return;
+  }
   if (fanPick && !show) {
     // card picks: the same fan as the piles, the question in the header, Confirm in the footer
     pileLoc = null;
     const fresh = dlgFor !== p;
     if (fresh) fanQ = ""; // a new question starts unfiltered
-    setDlg(p, fanBody(fanPick, `<header class="fhead">${src}<h2 id="dlgQ">${esc(fanPick.title)}</h2><span class="h-sp"></span>${fanPick.cards.length > 8 ? findBox() : ""}</header>`,
+    setDlg(p, fanBody(fanPick, `<header class="fhead">${fanPick.lead ?? src}<h2 id="dlgQ">${esc(fanPick.title)}</h2><span class="h-sp"></span>${fanPick.cards.length > 8 ? findBox() : ""}</header>`,
       `<footer class="pickbar"><p class="sub">${esc(fanPick.sub)}</p>${undoLink}${fanPick.buttons}</footer>`, viewing + who + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain + err, fresh));
-    dock(""); fanFocus(fanCur, false);
+    dock(""); fanFocus(fanCur, false, false);
   } else if (html && !show && p.kind !== "SELECT_PLACE" && p.kind !== "SELECT_DISFIELD") {
     // zone choice stays docked under the field, without a backdrop: you answer it by clicking the glowing zones
     pileLoc = null;
@@ -797,15 +812,14 @@ function fxLine(): string {
     : !f.targets.length ? "you pick the Extra Deck monster"
     : `${f.targets.length} Extra Deck monster(s): ${f.targets.slice(0, 3).map(nm).join(", ")}${f.targets.length > 3 ? "…" : ""}${f.targets.length > PULL_ALL ? " (you pick which)" : ""}`;
   const pick = fx.list.some((f) => f.via === "pick");
-  return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="cgrid">${fx.list.map((f, i) =>
-    tile({ code: f.code, attr: `data-fx="${i}"`, where: f.via === "pick" ? "Add to this choice" : desc(f.description) || "Activate", detail: what(f), pressed: i === fxPicking })).join("")}</ul>${fxPicking >= 0 ? `<div id="fxPick" class="fxpick"></div>` : ""}${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
+  return `<p class="small muted" style="margin-top:8px">${pick ? "This choice could also use Extra Deck monsters you haven't added. Adding them is not a step:" : "These effects need Extra Deck monsters you haven't added. Using one adds them (not a step):"}</p><ul class="acts">${fx.list.map((f, i) =>
+    `<li><button type="button" class="opt" data-fx="${i}" data-code="${f.code}" aria-pressed="${i === fxPicking}">${img(f.code, 34, 50)}<span><b>${esc(f.via === "pick" ? `${nm(f.code)}: add to this choice` : `${nm(f.code)}: ${desc(f.description) || "Activate"}`)}</b><span>${esc(what(f))}</span></span></button></li>`).join("")}</ul>${fxPicking >= 0 && !fxGrid(fx.list[fxPicking]) ? `<div id="fxPick" class="fxpick"></div>` : ""}${fx.done ? "" : `<p class="small muted">Still checking…</p>`}`;
 }
 /** The picker for an effect with many (or unknown) targets: only those it offers, or every allowed Extra Deck monster. */
 function mountFxPick() {
   const host = document.getElementById("fxPick"), f = fx.list?.[fxPicking];
   if (!host || !f) return;
   const allow = f.targets?.length && !f.partial ? new Set(f.targets) : null;
-  if (allow && allow.size <= 800) { mountFxGrid(host, f); return; }
   // several can be picked (Witness of the Ancient places up to 3): they are listed, then brought in together
   host.innerHTML = `<div></div><p class="small" style="margin:6px 0 0">${fxChosen.map((c) => `<button type="button" class="chip" data-fxdrop="${c}" aria-label="Remove ${esc(nm(c))}">${esc(nm(c))} ✕</button>`).join(" ")}</p>${fxChosen.length ? `<button type="button" class="btn gold" id="fxGo" style="margin-top:6px">Bring in ${fxChosen.length} and ${f.via === "pick" ? "choose" : "use"}</button>` : ""}`;
   const box = host.firstElementChild as HTMLElement;
@@ -814,24 +828,13 @@ function mountFxPick() {
   document.getElementById("fxGo")?.addEventListener("click", () => pullAndUse(f, fxChosen));
   (box.querySelector("input") as HTMLInputElement).focus();
 }
-/** Every monster the effect offers, with images and a filter: pick any number, then bring in only those. */
-let fxFilter = "";
-function mountFxGrid(host: HTMLElement, f: Fx) {
-  const tiles: Tile[] = [...f.targets!].sort((a, b) => nm(a).localeCompare(nm(b))).map((c) => ({ code: c, attr: `data-fxtoggle="${c}"`, where: "Extra Deck", pressed: fxChosen.includes(c) }));
-  const g = tileGrid(tiles, "fxf", fxFilter, tiles.length);
-  host.innerHTML = `<div class="row">${g.input}<button type="button" class="btn gold" id="fxGo" ${fxChosen.length ? "" : "disabled"}>Bring in ${fxChosen.length || ""} and ${f.via === "pick" ? "choose" : "use"}</button></div>${g.grid}`;
-  const input = host.querySelector("#fxf") as HTMLInputElement | null;
-  input?.addEventListener("input", () => { const pos = input.selectionStart; fxFilter = input.value; mountFxGrid(host, f); const i2 = host.querySelector("#fxf") as HTMLInputElement; i2.focus(); i2.setSelectionRange(pos, pos); });
-  host.querySelectorAll<HTMLElement>("[data-fxtoggle]").forEach((b) => b.addEventListener("click", () => {
-    const c = +b.dataset.fxtoggle!; fxChosen = fxChosen.includes(c) ? fxChosen.filter((x) => x !== c) : [...fxChosen, c]; mountFxGrid(host, f);
-  }));
-  host.querySelector("#fxGo")!.addEventListener("click", () => pullAndUse(f, fxChosen));
-}
+/** An effect whose targets are known (and not thousands) picks them in the fan; the rest type a name (mountFxPick). */
+const fxGrid = (f: Fx | undefined) => !!f?.targets?.length && !f.partial && f.targets.length <= 800;
 async function useFx(f: Fx, i: number) {
   // more than a few: you choose which to bring in (all 500 Synchros for Witness of the Ancient made every later answer
   // 3-40 s: the engine tests each Extra Deck monster's summon at every "your move")
   if (f.targets?.length && f.targets.length <= PULL_ALL && !f.partial) { await pullAndUse(f, f.targets); return; }
-  fxPicking = fxPicking === i ? -1 : i; fxChosen = []; fxFilter = ""; renderAsk();
+  fxPicking = fxPicking === i ? -1 : i; fxChosen = []; renderAsk();
 }
 async function pullAndUse(f: Fx, cards: number[]) {
   const inDeck = new Set([...(work.setup.extra.mode === "list" ? work.setup.extra.cards : []), ...work.log.flatMap((l) => l.extra ?? [])]);
@@ -895,7 +898,7 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
 // ---------- the card fan: Deck, GY, banished, Extra Deck and every card pick share one dialog ----------
 // All cards overlap in one fan along the bottom; pointer or ←/→ riffles through them; the current card shows large above,
 // with its full text and what you can do with it. GY / banished keep their order (newest left) as a timeline.
-interface FanCard { code: number; group: string; n?: number; hot?: boolean; acts?: Offer[]; pull?: boolean; wait?: boolean; pick?: string; on?: boolean; no?: boolean; where?: string; amt?: number }
+interface FanCard { code: number; group: string; note?: string; even?: boolean; n?: number; hot?: boolean; acts?: Offer[]; pull?: boolean; wait?: boolean; pick?: string; on?: boolean; no?: boolean; where?: string; amt?: number }
 interface Fan { cards: FanCard[]; loc?: number; timeline?: boolean; idle?: boolean; empty?: string; pick?: { min: number; max: number; chosen: { code: number; attr: string }[] } }
 let fan: Fan = { cards: [] }, fanSeq: FanCard[] = [], fanCur = 0, fanCode = 0, fanQ = "";
 const FAN_CAP = 300;
@@ -917,6 +920,7 @@ function fanBody(f: Fan, head: string, foot = "", notes = "", fresh = false): st
   const at = fanCode ? fanSeq.findIndex((c) => c.code === fanCode) : -1;
   fanCur = at >= 0 ? at : fresh ? 0 : Math.min(fanCur, Math.max(0, fanSeq.length - 1));
   let prev = "";
+  const solo = f.cards.length === 1 && !f.pick && !q; // one card, nothing to pick: the strip is hidden, its card not a tab stop
   const lis = fanSeq.slice(0, FAN_CAP).map((s, i) => {
     const first = s.group !== prev; prev = s.group;
     let k = i; while (first && k < fanSeq.length && fanSeq[k].group === s.group) k++;
@@ -924,58 +928,59 @@ function fanBody(f: Fan, head: string, foot = "", notes = "", fresh = false): st
     const lbl = first && s.group ? `${i && !f.timeline ? `<li class="gap" aria-hidden="true"></li>` : ""}<li class="lbl${s.hot || s.pull ? " hot" : ""}" aria-hidden="true"><span style="max-width:${(k - i - 1) * 34 + 76}px">${esc(s.group)}</span></li>` : "";
     const label = s.wait ? "Checking what else your field can summon" : `${nm(s.code)}${s.n && s.n > 1 ? `, ${s.n} copies` : ""}${s.where && f.pick ? `, ${s.where}` : ""}${s.acts?.length || s.pull ? ", you can act on it" : ""}`;
     const pressed = f.pick && !s.wait ? ` aria-pressed="${!!s.on}"` : "";
-    return `${lbl}<li data-i="${i}"${i === fanCur ? ` class="cur"` : ""}><button type="button" class="fc${s.no ? " no" : ""}${s.wait ? " wait" : ""}" data-i="${i}" data-fc="${s.code}" ${s.pick ?? ""} tabindex="${i === fanCur ? 0 : -1}" aria-label="${esc(label)}"${pressed}${s.no ? ` aria-disabled="true"` : ""}>${s.wait ? `<span class="ph">Checking…</span>` : img(s.code, 72, 105)}${(s.acts?.length || s.pull) && !f.pick ? ACT_MARK : ""}${s.n && s.n > 1 ? `<span class="x">×${s.n}</span>` : ""}${s.amt != null ? `<span class="x amt">${s.amt}</span>` : ""}</button></li>`;
+    return `${lbl}<li data-i="${i}"${i === fanCur ? ` class="cur"` : ""}><button type="button" class="fc${s.no ? " no" : ""}${s.wait ? " wait" : ""}" data-i="${i}" data-fc="${s.code}" ${s.pick ?? ""} tabindex="${i === fanCur && !solo ? 0 : -1}" aria-label="${esc(label)}"${pressed}${s.no ? ` aria-disabled="true"` : ""}>${s.wait ? `<span class="ph">Checking…</span>` : img(s.code, 72, 105)}${(s.acts?.length || s.pull) && !f.pick ? ACT_MARK : ""}${s.n && s.n > 1 ? `<span class="x">×${s.n}</span>` : ""}${s.amt != null ? `<span class="x amt">${s.amt}</span>` : ""}</button></li>`;
   }).join("") + (fanSeq.length > FAN_CAP ? `<li class="more">${fanSeq.length - FAN_CAP} more: type in the filter</li>` : "");
   // nothing in the pile (the every-card Deck): just say what it is, in a short dialog
   if (!f.cards.length) return head + (notes ? `<div class="fnotes">${notes}</div>` : "") + `<p class="fnone">${esc(f.empty ?? "No cards here.")}</p><ul class="fan" id="fan" hidden></ul>` + foot;
   return head + (notes ? `<div class="fnotes">${notes}</div>` : "")
-    + `<div class="fmain"><div class="fhero" id="fhero"></div><div class="finfo" id="finfo"></div></div>`
-    + `<div class="fanwrap"><ul class="fan" id="fan" aria-label="Cards">${lis || `<li class="fempty">${esc(q ? "No card matches the filter." : f.empty ?? "No cards here.")}</li>`}</ul></div>` + foot;
+    // the big card and its panel are drawn here too, so the dialog can focus its buttons as it opens
+    + `<div class="fmain"><div class="fhero" id="fhero">${fanSeq[fanCur] ? fanHero(fanSeq[fanCur]) : ""}</div><div class="finfo" id="finfo">${fanSeq[fanCur] ? fanInfo(fanSeq[fanCur]) : emptyInfo()}</div></div>`
+    + `<div class="fanwrap"${solo ? " hidden" : ""}><ul class="fan" id="fan" aria-label="Cards">${lis || `<li class="fempty">${esc(q ? "No card matches the filter." : f.empty ?? "No cards here.")}</li>`}</ul></div>` + foot;
 }
 
-/** Make card i the current one: the big card, its text and actions; `move` also puts keyboard focus on it. */
-function fanFocus(i: number, move = true) {
+const fanHero = (s: FanCard) => (s.wait ? `<span class="fbig wait"></span>` : `<span class="fbig" data-fc="${s.code}"><img src="${big(s.code)}" alt="" width="210" height="306"></span>`);
+const emptyInfo = () => `<div class="fi-head"><p class="fstatus">${esc(fanQ ? "No card matches the filter." : fan.empty ?? "No cards here.")}</p></div>`;
+/** Make card i the current one: the big card, its text and actions; `move` also puts keyboard focus on it; `paint` false when fanBody just drew them. */
+function fanFocus(i: number, move = true, paint = true) {
   const list = document.getElementById("fan"), info = document.getElementById("finfo"), hero = document.getElementById("fhero");
   if (!list || !info || !hero) return;
-  if (!fanSeq.length) { hero.innerHTML = ""; info.innerHTML = `<div class="fi-head"><p class="fstatus">${esc(fanQ ? "No card matches the filter." : fan.empty ?? "No cards here.")}</p></div>`; return; }
+  if (!fanSeq.length) { if (paint) { hero.innerHTML = ""; info.innerHTML = emptyInfo(); } return; }
   fanCur = Math.max(0, Math.min(Math.min(fanSeq.length, FAN_CAP) - 1, i)); fanCode = fanSeq[fanCur].code;
   list.querySelectorAll("li.cur").forEach((x) => x.classList.remove("cur"));
   const li = list.querySelector<HTMLElement>(`li[data-i="${fanCur}"]`)!, b = li.querySelector<HTMLElement>(".fc")!;
   li.classList.add("cur");
   list.querySelectorAll<HTMLElement>(".fc[tabindex='0']").forEach((x) => { x.tabIndex = -1; });
-  b.tabIndex = 0;
+  if (!list.closest("[hidden]")) b.tabIndex = 0;
   if (move) b.focus({ preventScroll: true });
   // keep it in view (not scrollIntoView: it scrolls the page too); the card is 72px wide over a narrower slot
   const l = li.offsetLeft, r = l + 92;
   if (l - 28 < list.scrollLeft) list.scrollLeft = l - 28; else if (r > list.scrollLeft + list.clientWidth) list.scrollLeft = r - list.clientWidth;
-  const s = fanSeq[fanCur];
-  hero.innerHTML = s.wait ? `<span class="fbig wait"></span>` : `<span class="fbig" data-fc="${s.code}"><img src="${big(s.code)}" alt="" width="210" height="306"></span>`;
-  info.innerHTML = fanInfo(s);
+  if (paint) { hero.innerHTML = fanHero(fanSeq[fanCur]); info.innerHTML = fanInfo(fanSeq[fanCur]); }
 }
 
 function fanInfo(s: FanCard): string {
   if (s.wait) return `<div class="fi-head"><p class="pos">Extra Deck</p><h3>Checking…</h3><p class="fstatus">Checking every Extra Deck monster against your field (a few seconds). The ones you can summon appear here.</p></div>`;
   const [tl, stats] = cardLines(s.code), all = fan.cards, k = all.indexOf(s), n = all.length;
-  const pos = fan.pick ? s.where ?? "" : fan.timeline ? `${k + 1} of ${n} · ${k === 0 ? (n > 1 ? "sent last" : "only card") : k === n - 1 ? "sent first" : `${k} sent after it`}` : `${fanCur + 1} of ${fanSeq.length}${s.group ? ` · ${s.group}` : ""}`;
+  const pos = s.where ?? (fan.timeline ? `${k + 1} of ${n} · ${k === 0 ? (n > 1 ? "sent last" : "only card") : k === n - 1 ? "sent first" : `${k} sent after it`}` : fanSeq.length > 1 ? `${fanCur + 1} of ${fanSeq.length}${s.group ? ` · ${s.group}` : ""}` : "");
   const pk = fan.pick;
-  const status = pk ? (s.on ? `<p class="fstatus ok">Chosen.</p>` : s.no ? `<p class="fstatus">You've chosen ${pk.max}. Unselect one to choose this.</p>` : `<p class="fstatus">Can be chosen.</p>`)
+  const status = s.note != null ? (s.note ? `<p class="fstatus">${esc(s.note)}</p>` : "") : pk ? (s.on ? `<p class="fstatus ok">Chosen.</p>` : s.no ? `<p class="fstatus">You've chosen ${pk.max}. Unselect one to choose this.</p>` : `<p class="fstatus">Can be chosen.</p>`)
     : !fan.idle ? `<p class="fstatus">Actions open when it's your move.</p>`
     : s.acts?.length ? `<p class="fstatus ok">You can act on it now.</p>`
     : s.pull ? `<p class="fstatus ok">Summonable now with your field. It isn't in your Extra Deck yet: adding it isn't a step.</p>`
     : fan.loc === 64 ? `<p class="fstatus">Not summonable with your current field.</p>` : "";
   const btns = pk ? (s.pick ? `<button type="button" class="btn fa${s.on ? "" : " gold"}" ${s.pick}><b>${s.on ? "Unselect" : "Choose"} <kbd>Space</kbd></b></button>` : "")
     : s.pull ? `<button type="button" class="btn fa gold" data-pull="${s.code}"><b>Add and summon <kbd>Enter</kbd></b></button>`
-    : (s.acts ?? []).map((o, j) => `<button type="button" class="btn fa${j ? "" : " gold"}" data-answer='${esc(JSON.stringify(o.answer))}'><b>${esc(o.label)}${j ? "" : " <kbd>Enter</kbd>"}</b>${o.detail ? `<span>${esc(o.detail)}</span>` : ""}</button>`).join("");
+    : (s.acts ?? []).map((o, j) => `<button type="button" class="btn fa${j || s.even ? "" : " gold"}" data-answer='${esc(JSON.stringify(o.answer))}'><b>${esc(o.label)}${j || s.even ? "" : " <kbd>Enter</kbd>"}</b>${o.detail ? `<span>${esc(o.detail)}</span>` : ""}</button>`).join("");
   const text = texts[s.code]?.[0];
   let bot = "";
   if (pk) {
-    const slots = Math.max(pk.chosen.length, Math.min(pk.max, 8));
+    const slots = Math.max(pk.chosen.length, pk.max > 8 ? pk.chosen.length + 1 : pk.max);
     bot = `<div class="fbot tray" role="group" aria-label="Chosen">${Array.from({ length: slots }, (_, j) => pk.chosen[j]
       ? `<button type="button" ${pk.chosen[j].attr} aria-label="Unselect ${esc(nm(pk.chosen[j].code))}" title="Unselect">${img(pk.chosen[j].code, 56, 82)}<b>${j + 1}</b></button>`
       : `<span class="slot">${j + 1}</span>`).join("")}</div>`;
   } else {
     const groups = fanSeq.map((c, i) => ({ c, i })).filter(({ c, i }) => c.group && (i === 0 || fanSeq[i - 1].group !== c.group) && i < FAN_CAP);
-    bot = `<div class="fbot jump">${groups.length > 1 ? groups.map(({ c, i }) => `<button type="button" data-jump="${i}" class="${c.hot || c.pull ? "hot" : ""}">${esc(c.group)}${fan.timeline || c.wait ? "" : `<span>${fanSeq.filter((x) => x.group === c.group).length}</span>`}</button>`).join("") : ""}<span class="hint"><kbd>←</kbd><kbd>→</kbd> riffle · <kbd>/</kbd> filter</span></div>`;
+    bot = fan.loc == null && fanSeq.length < 2 ? "" : `<div class="fbot jump">${groups.length > 1 ? groups.map(({ c, i }) => `<button type="button" data-jump="${i}" class="${c.hot || c.pull ? "hot" : ""}">${esc(c.group)}${fan.timeline || c.wait ? "" : `<span>${fanSeq.filter((x) => x.group === c.group).length}</span>`}</button>`).join("") : ""}<span class="hint"><kbd>←</kbd><kbd>→</kbd> riffle · <kbd>/</kbd> filter</span></div>`;
   }
   return `<div class="fi-head"><p class="pos">${esc(pos)}</p><h3>${esc(nm(s.code))}</h3>${tl ? `<p class="tl">${esc(tl)}</p>` : ""}${stats ? `<p class="tl stats">${esc(stats)}</p>` : ""}${s.n && s.n > 1 ? `<p class="tl">${s.n} copies</p>` : ""}${status}${btns ? `<div class="facts">${btns}</div>` : ""}</div>`
     + `<div class="ftext" tabindex="0" role="region" aria-label="Card text">${text ? esc(text) : `<span class="muted">No card text.</span>`}</div>` + bot;
@@ -1029,7 +1034,7 @@ function renderPile() {
   const fresh = dlgFor !== `pile:${loc}`;
   setDlg(`pile:${loc}`, fanBody(f, `<header class="fhead"><h2 id="dlgQ">${PILES[loc]}<small>${count(loc).toLocaleString()}</small></h2><span class="h-sp"></span>${tabs}${findBox()}<button type="button" class="iconbtn" id="pileClose" data-cancel="1" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg></button></header>`,
     "", lastError ? `<p class="err">${esc(lastError)}</p>` : "", fresh));
-  fanFocus(fanCur, false);
+  fanFocus(fanCur, false, false);
 }
 /** Summons check results by [setup, answers]: going back to a step reuses them, and a check still running is shared. */
 const summonsCache = new Map<string, Promise<any>>();
@@ -1185,7 +1190,10 @@ document.addEventListener("click", async (e) => {
   }
   if (b.id === "showBtn") { await showStart(); return; }
   // a fan card: it becomes the current one; in a pick it is also chosen (its data-pick / data-answer below)
-  if (b.classList.contains("fc")) { fanFocus(+b.dataset.i!); if (!b.dataset.pick && !b.dataset.answer) return; }
+  if (b.classList.contains("fc")) { fanFocus(+b.dataset.i!); if (!fan.pick) return; }
+  if (b.dataset.fxtoggle) { const c = +b.dataset.fxtoggle; fxChosen = fxChosen.includes(c) ? fxChosen.filter((x) => x !== c) : [...fxChosen, c]; renderAsk(); return; }
+  if (b.id === "fxBack") { fxPicking = -1; fxChosen = []; renderAsk(); return; }
+  if (b.id === "fxGoFan") { const f = fx.list?.[fxPicking]; if (f) await pullAndUse(f, fxChosen); return; }
   if (b.dataset.answer) { closeMenu(); await answer(JSON.parse(b.dataset.answer)); return; }
   if (b.id === "pileClose") { closePile(); return; }
   if (b.dataset.tab) { openPile(+b.dataset.tab); return; }
@@ -1281,7 +1289,8 @@ document.addEventListener("keydown", (e) => {
       const onCard = !!tg.closest?.(".fc"), d = typing ? null : ({ ArrowRight: 1, ArrowLeft: -1, ...(onCard ? { Home: -1e4, End: 1e4, PageDown: 8, PageUp: -8 } : {}) } as Record<string, number>)[e.key];
       if (d != null) { e.preventDefault(); fanFocus(fanCur + d); return; }
       if (e.key === "/" && !typing) { e.preventDefault(); const f = document.getElementById("ff") as HTMLInputElement | null; f?.focus(); f?.select(); return; }
-      if (e.key === "Enter" && onCard && !fan.pick) { e.preventDefault(); $("dlg").querySelector<HTMLElement>(".facts .btn")?.click(); return; }
+      // Enter on a card runs its first action; for equal choices (options) it only moves to them
+      if (e.key === "Enter" && onCard && !fan.pick) { e.preventDefault(); const a = $("dlg").querySelector<HTMLElement>(".facts .btn"); if (fanSeq[fanCur]?.even) a?.focus(); else a?.click(); return; }
       if (e.key === "Enter" && tg.id === "ff") { e.preventDefault(); fanFocus(fanCur); return; }
       if (e.key === "Escape" && tg.id === "ff" && (tg as HTMLInputElement).value) { e.preventDefault(); fanQ = ""; fanCode = 0; if (pileLoc != null) renderPile(); else renderAsk(); return; }
     }
