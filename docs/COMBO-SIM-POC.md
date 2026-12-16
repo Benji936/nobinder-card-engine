@@ -164,3 +164,12 @@ Measured on the 37-answer Spirit Dragon combo (`scripts/fixtures/spirit-dragon-l
 - **Banlists**: `scripts/build-banlists.py` now reads LFLists' git history: the last 8 TCG and 8 OCG lists plus the current Worlds and Traditional (18 lists), each with a `format` field. LFLists has no Master Duel list and no Genesys point list, so neither exists in the data.
 - **Format dialog**: pick the format (TCG / OCG / Worlds / Traditional), then the banlist within it (newest marked "latest"). The top-bar chip reads "TCG – banlist 2026.10". Master Duel and Genesys show as disabled buttons saying there is no list. Genesys is points-based; it is not faked. Stored value is still the list name (`banlistName`), so saved combos keep working.
 - Not checked: that prerelease cards behave correctly when played (only that they load and are searchable/addable); older banlists were not compared against official PDFs.
+
+## Forward animation along the steps (2026-12-16)
+
+- **What:** going to a later step of the same line (Next button, →, clicking a later step, "Back to the latest step") flies the cards the skipped steps moved, in the order they happened, from where they were to where they end up: the mirror of the reverse flight on undo. Reduced motion skips it (same `reduced()` check as `capture`/`play`).
+- **Reusable:** `forward(prevSteps, nextSteps, max = 16)` in `src/sim/anim.ts` returns the events to animate, or `[]` when `prevSteps` is not a prefix of `nextSteps` (compared by answer). Feed them to `capture` (before the new board is drawn) and `play`, as `rebuild()` does. The coming Show mode can call it step by step.
+- **Only along the same line:** `rebuild()` animates forward only when `goingForward` was set by the callers above, so opening another combo, a setup change, remove-step or its Undo never fly cards.
+- **Many steps at once:** only the last 16 moves/draws are animated (`max`), and `play` already speeds up past 8 moves, so a long jump stays about a second.
+- **Known limit:** start rects of later moves are read from the board before the jump, like a multi-step answer; in a long jump a card that only exists after an earlier skipped step may start from a nearby zone or not fly.
+- **Checked:** own Vite on `[::1]`, one Normal Summon: back to Start flies the card back, Next flies it out again, Next disables at the latest step, no flights left behind. Not checked: a long multi-step jump and `prefers-reduced-motion` in a browser (the in-app pane doesn't tick animations until a screenshot is taken); `npm test` and `tsc` pass.

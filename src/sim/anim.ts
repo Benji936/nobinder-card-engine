@@ -104,3 +104,18 @@ export function rewind(events: any[]): any[] {
   }
   return out;
 }
+
+const sameAnswers = (a: any[], b: any[]) => a.every((x, i) => JSON.stringify(x.answer) === JSON.stringify(b[i]?.answer));
+
+/**
+ * Going forward along the same line (`prev` is a prefix of `next`): the moves of the steps in between, in the order they
+ * happened, for `play`. Only the last `max` moves, so jumping many steps stays quick. Rects for `play` must be captured
+ * before the new board is drawn. Also the entry point for playback ("Show").
+ */
+export function forward(prev: any[], next: any[], max = 16): any[] {
+  if (next.length <= prev.length || !sameAnswers(prev, next)) return [];
+  const evs = next.slice(prev.length).flatMap((x) => x.events), out: any[] = [];
+  let n = 0;
+  for (let i = evs.length - 1; i >= 0 && n < max; i--) { out.unshift(evs[i]); if (evs[i].name === "MOVE" || evs[i].name === "DRAW") n++; }
+  return out;
+}
