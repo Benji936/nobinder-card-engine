@@ -616,12 +616,9 @@ async function showGo(n: number): Promise<boolean> {
   if (!show || isBusy()) return false;
   const steps = showSteps(), gs = groups(steps), cur = showAt();
   if (n < 0 || n >= gs.length || n === cur) return false;
-  // forward: the moves of the steps in between, from the board still on screen (going back, rebuild rewinds them itself)
-  const fwd = n > cur ? steps.slice(gs[cur].end + 1, gs[n].end + 1).flatMap((x: any) => x.events) : [];
-  const rects = capture(fwd);
-  viewAt = gs[n].end >= steps.length - 1 ? null : gs[n].end;
+  // rebuild flies the cards: forward() for a later step, the rewind for an earlier one
+  viewAt = gs[n].end >= steps.length - 1 ? null : gs[n].end; goingForward = n > cur;
   await rebuild(`Step ${n}…`);
-  play(fwd, rects, (c) => img(c)); // hook: the forward-step animation from sim-fwd-anim can replace these lines
   renderShow();
   return true;
 }
