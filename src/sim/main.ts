@@ -2,7 +2,7 @@
 // Card actions open from a right-click (or click) menu. The engine runs in sim.worker.ts.
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
-import { capture, play, rewind } from "./anim.ts";
+import { capture, forward, play, rewind } from "./anim.ts";
 import { wantOf } from "../engine/remap.ts";
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
@@ -118,6 +118,7 @@ const effective = (s: SimSetup): SimSetup => ({ ...s, main: s.main.mode === "uni
 const shownLog = () => (viewAt == null ? work.log : work.log.slice(0, viewAt));
 
 /** Rebuild the duel from the setup and the log (or the part of it being looked at). Going back, the cards of the dropped steps fly back. */
+let goingForward = false; // set by the callers that move to a later step
 async function rebuild(note = "Rebuilding the duel…") {
   const shown = st?.steps.length ?? 0, prev = st;
   busy(note);
@@ -132,9 +133,13 @@ async function rebuild(note = "Rebuilding the duel…") {
   // the same line, shorter: the steps it drops are undone on screen (rects read before the new board is drawn)
   const back = prev && !st.diverged && st.steps.length < shown && st.steps.every((x: any, i: number) => JSON.stringify(prev.steps[i]?.answer) === JSON.stringify(x.answer))
     ? rewind(prev.steps.slice(st.steps.length).flatMap((x: any) => x.events)) : [];
-  const rects = capture(back);
+  // moving to a later step of the same line (only when asked: not for another combo or setup): the cards fly to where it puts them
+  const fwd = goingForward && prev && !st.diverged && !back.length ? forward(prev.steps, st.steps) : [];
+  goingForward = false;
+  const moves = back.length ? back : fwd;
+  const rects = capture(moves);
   work.updated = Date.now(); save(); busy(null); render();
-  play(back, rects, (c) => img(c));
+  play(moves, rects, (c) => img(c));
 }
 
 async function answer(a: Answer) {
@@ -591,7 +596,7 @@ async function stepBy(d: number) {
   const n = groupOf(gs, viewAt ?? steps.length - 1) + d;
   if (n < 0 || n >= gs.length || (d > 0 && viewAt == null)) return;
   const i = gs[n].end;
-  viewAt = i >= steps.length - 1 ? null : i;
+  viewAt = i >= steps.length - 1 ? null : i; goingForward = d > 0;
   await rebuild(viewAt == null ? "Back to the latest step…" : `Going to step ${n}…`);
 }
 
@@ -954,8 +959,8 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.pick != null) { const i = +b.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; renderAsk(); return; }
   if (b.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
   if (b.dataset.rmstep != null) { await removeStep(+b.dataset.rmstep); return; }
-  if (b.dataset.step != null) { const i = +b.dataset.step; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
-  if (b.id === "latest") { viewAt = null; await rebuild("Back to the latest step…"); return; }
+  if (b.dataset.step != null) { const i = +b.dataset.step; goingForward = i > (st?.steps.length ?? 0) - 1; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
+  if (b.id === "latest") { viewAt = null; goingForward = true; await rebuild("Back to the latest step…"); return; }
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
   if (b.dataset.pull) { await pullExtra(+b.dataset.pull); return; }
   // shortcut: effects that pull from the Extra Deck (Spirit Dragon) need the target added by hand; automatic version = replay with every Extra monster on the last entry (~3-6 s) and diff the activations
