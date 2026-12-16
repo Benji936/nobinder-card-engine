@@ -580,6 +580,19 @@ function renderSteps() {
   $("steps").innerHTML = items.join("") + tail;
   $("stepInfo").innerHTML = `${gs.length - 1} step(s)${viewAt != null ? ` · looking at step ${cur}` : ""}<br>Click a step to go back to it`;
   if (viewAt == null) $("steps").scrollLeft = 1e6;
+  else $("steps").querySelector(".cur")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  ($("stepPrev") as HTMLButtonElement).disabled = cur <= 0;
+  ($("stepNext") as HTMLButtonElement).disabled = viewAt == null;
+}
+// previous/next step (buttons, ← →): same as clicking that step
+async function stepBy(d: number) {
+  if (document.body.classList.contains("busy")) return;
+  const steps = fullSteps.length ? fullSteps : st.steps, gs = groups(steps);
+  const n = groupOf(gs, viewAt ?? steps.length - 1) + d;
+  if (n < 0 || n >= gs.length || (d > 0 && viewAt == null)) return;
+  const i = gs[n].end;
+  viewAt = i >= steps.length - 1 ? null : i;
+  await rebuild(viewAt == null ? "Back to the latest step…" : `Going to step ${n}…`);
 }
 
 function renderSide() {
@@ -960,6 +973,7 @@ document.addEventListener("click", async (e) => {
   if (b.id === "combosBtn") return combosPop();
   if (b.id === "seedBtn") { await changeSetup((s) => { s.seed = 1 + Math.floor(Math.random() * 99999); }, "New shuffle: replaying your steps…"); return; }
   if (b.id === "undo") { await undo(); return; }
+  if (b.id === "stepPrev" || b.id === "stepNext") { await stepBy(b.id === "stepPrev" ? -1 : 1); return; }
   if (b.id === "sideClose" || b.id === "sideOpen") { setSide(b.id === "sideOpen"); return; }
   if (b.id === "autoPos") { ui.autoPos = !ui.autoPos; saveUi(); renderAutoPos(); if (!document.body.classList.contains("busy")) await autoPosition(); return; }
   if (b.id === "toRefill") { await toRefill(); return; }
@@ -1012,6 +1026,8 @@ document.addEventListener("input", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if ((e.target as HTMLElement).closest?.(".side") && menu.hidden && pop.hidden) { setSide(false); return; } if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
+
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && menu.hidden && pop.hidden && pileLoc == null && !(e.target as HTMLElement).closest?.("input,textarea,select,[role=dialog],.ask,.seg,.side")) { e.preventDefault(); stepBy(e.key === "ArrowLeft" ? -1 : 1); }
 });
 
 // ---------- preview: hover (or focus) a card to read it ----------
