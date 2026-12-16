@@ -29,7 +29,7 @@
   .t.cur { outline: 2px solid var(--ink-2); outline-offset: 1px; }
   .t:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .t .lv { position: absolute; left: 0; bottom: 0; min-width: 22px; padding: 0 4px; border-radius: 0 3px 0 3px; background: rgba(6, 12, 10, .86); font: 700 11px/17px Barlow; font-variant-numeric: tabular-nums; color: var(--ink); text-align: center; }
-  .t .lv::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--k); border-radius: 0 0 0 3px; }
+  .t .lv::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 1px; background: var(--k); vertical-align: 1px; }
   .t .x { position: absolute; top: 2px; right: 2px; font: 700 11px/16px Barlow; padding: 0 4px; border-radius: 3px; background: rgba(6, 12, 10, .86); }
   .t.no img { filter: grayscale(.85) brightness(.45); }
   .t.no { cursor: not-allowed; }
