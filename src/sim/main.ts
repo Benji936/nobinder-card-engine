@@ -24,6 +24,20 @@ const edKind = (c: number) => (typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz"
 const kindOf = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? "Extra Deck monster" : "Monster") : typ(c) & T.SPELL ? "Spell" : "Trap");
 const img = (c: number, w = 59, h = 86) => `<img src="${thumb(c)}" alt="" loading="lazy" width="${w}" height="${h}">`;
 const big = (id: number) => `https://images.ygoprodeck.com/images/cards/${id}.jpg`;
+const RACES = ["Warrior", "Spellcaster", "Fairy", "Fiend", "Zombie", "Machine", "Aqua", "Pyro", "Rock", "Winged Beast", "Plant", "Insect", "Thunder", "Dragon", "Beast", "Beast-Warrior", "Dinosaur", "Fish", "Sea Serpent", "Reptile", "Psychic", "Divine-Beast", "Creator God", "Wyrm", "Cyberse", "Illusion"];
+const ATTR = ["EARTH", "WATER", "FIRE", "WIND", "LIGHT", "DARK", "DIVINE"];
+const lowBit = (n: number) => Math.log2(n & -n);
+const MTAGS: [number, string][] = [[T.FUSION, "Fusion"], [0x80, "Ritual"], [T.SYNCHRO, "Synchro"], [T.XYZ, "Xyz"], [0x1000000, "Pendulum"], [T.LINK, "Link"], [0x200000, "Flip"], [0x1000, "Tuner"], [0x200, "Spirit"], [0x400, "Union"], [0x800, "Gemini"], [0x400000, "Toon"], [0x20, "Effect"], [0x10, "Normal"]];
+/** The card's type line ("Spellcaster / Effect", "Quick-Play Spell") and stats ("Level 8 · DARK · ATK 2800 / DEF 2600"). */
+function cardLines(c: number): [string, string] {
+  const r = rows.get(c);
+  if (!r) return ["", ""];
+  const t = r[3];
+  if (!(t & T.MONSTER)) return [`${t & 0x10000 ? "Quick-Play " : t & 0x20000 ? "Continuous " : t & 0x40000 ? "Equip " : t & T.FIELD ? "Field " : t & 0x100000 ? "Counter " : t & 0x80 ? "Ritual " : ""}${t & T.SPELL ? "Spell" : "Trap"}`, ""];
+  const lv = r[6] & 0xff, n = (v: number) => (v < 0 ? "?" : String(v));
+  return [[RACES[lowBit(r[7])] ?? "", ...MTAGS.filter(([b]) => t & b).map(([, s]) => s)].filter(Boolean).join(" / "),
+    [t & T.LINK ? `Link-${lv}` : t & T.XYZ ? `Rank ${lv}` : `Level ${lv}`, ATTR[lowBit(r[8])] ?? "", `ATK ${n(r[4])}${t & T.LINK ? "" : ` / DEF ${n(r[5])}`}`, t & 0x1000000 ? `Scale ${(r[6] >>> 24) & 0xff}` : ""].filter(Boolean).join(" · ")];
+}
 
 const SYS: Record<number, string> = {
   500: "Choose the monster(s) to Tribute", 501: "Choose the card(s) to discard", 502: "Choose the card(s) to destroy", 503: "Choose the card(s) to banish",
@@ -392,11 +406,11 @@ function tileGrid(tiles: Tile[], filterId: string, filter: string, total: number
   };
 }
 
-/** Engine questions open in a modal over the field (the rest of the page goes inert); `null` closes it. */
-let dlgFor: Prompt | null = null, dlgBack: HTMLElement | null = null;
-const dlgFocusables = () => [...$("dlg").querySelectorAll<HTMLElement>("button:not(:disabled),input")];
-const dlgKey = (b: HTMLElement) => b.id || [b.dataset.pick, b.dataset.answer, b.dataset.fx, b.dataset.auto, b.dataset.undo].join("|");
-function setDlg(p: Prompt | null, html = "") {
+/** Engine questions (and the pile viewer, keyed "pile:<loc>") open in a modal over the field (the rest of the page goes inert); `null` closes it. */
+let dlgFor: unknown = null, dlgBack: HTMLElement | null = null;
+const dlgFocusables = () => [...$("dlg").querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']),input,[tabindex='0']")];
+const dlgKey = (b: HTMLElement) => b.id || [b.dataset.pick, b.dataset.answer, b.dataset.fx, b.dataset.auto, b.dataset.undo, b.dataset.i, b.dataset.tab, b.dataset.jump, b.dataset.pull].join("|");
+function setDlg(p: unknown, html = "") {
   const wrap = $("dlgwrap"), dlg = $("dlg"), app = document.querySelector(".app") as HTMLElement;
   if (!p) {
     if (wrap.hidden) return;
@@ -409,9 +423,10 @@ function setDlg(p: Prompt | null, html = "") {
   dlg.innerHTML = html; wrap.hidden = false; app.inert = true; dlgFor = p;
   dlg.querySelector(".q b")?.setAttribute("id", "dlgQ");
   dlg.classList.toggle("wide", !!dlg.querySelector(".cgrid, .acts"));
-  // a new question: its first answer (not "Back to the latest step" / "Undo"); a redraw of the same one keeps your place
+  dlg.classList.toggle("fanmode", !!dlg.querySelector(".fan"));
+  // a new question: its current fan card, else its first answer (not "Back to the latest step" / "Undo"); a redraw of the same one keeps your place
   const fs = dlgFocusables();
-  ((!fresh && was != null && fs.find((b) => dlgKey(b) === was)) || fs.find((b) => !b.matches("#latest,[data-undo]")) || dlg).focus();
+  ((!fresh && was != null && fs.find((b) => dlgKey(b) === was)) || dlg.querySelector<HTMLElement>(".fc[tabindex='0']") || fs.find((b) => !b.matches("#latest,[data-undo]")) || dlg).focus();
 }
 
 function renderAsk() {
@@ -425,13 +440,13 @@ function renderAsk() {
   const turnBtn = (t: string, action: string, label: string) => `<button type="button" class="btn" data-answer='{"t":"${t}","action":"${action}"}'>${label}</button>`;
   $("turn").innerHTML = p?.kind === "SELECT_IDLECMD" ? (p.msg.to_bp ? turnBtn("idle", "bp", "Battle Phase") : "") + (p.msg.to_ep ? turnBtn("idle", "ep", "End the turn") : "")
     : p?.kind === "SELECT_BATTLECMD" ? turnBtn("battle", "m2", "Main Phase 2") + turnBtn("battle", "ep", "End the turn") : "";
-  if (!p) { setDlg(null); dock(viewing + `<div class="row"><p class="q"><b>${st.ended ? "Your turn is over." : "No question."}</b><small>${st.ended ? "This is your end board. Save it as a combo, or click a step below to try another line." : ""}</small></p></div>${err}`); return; }
+  if (!p) { if (pileLoc != null && !show) renderPile(); else setDlg(null); dock(viewing + `<div class="row"><p class="q"><b>${st.ended ? "Your turn is over." : "No question."}</b><small>${st.ended ? "This is your end board. Save it as a combo, or click a step below to try another line." : ""}</small></p></div>${err}`); return; }
   const who = p.opponent ? `<div class="who opp">Your opponent's choice (you answer for them)</div>` : "";
   const src = p.source ? img(p.source, 34, 50) : "";
   const auto = `<button type="button" class="linkish" data-auto="1">Let the engine choose</button>`;
   const m = p.msg;
   const bar = (q: string, sub: string, buttons: string, lead = src) => `<div class="row">${lead}<p class="q"><b>${q}</b>${sub ? `<small>${sub}</small>` : ""}</p>${buttons}</div>`;
-  let html = "";
+  let html = "", fanPick: (Fan & { title: string; sub: string; buttons: string }) | null = null;
   switch (p.kind) {
     case "SELECT_IDLECMD": case "SELECT_BATTLECMD": break; // the turn buttons in the field's corner
     case "SELECT_CHAIN":
@@ -447,36 +462,33 @@ function renderAsk() {
       html = bar("Choose an option", "", "") + `<ul class="acts">${m.options.map((o: number, i: number) => `<li><button type="button" class="opt" style="grid-template-columns:1fr" data-answer='{"t":"index","index":${i}}'><b>${esc(desc(o) || `Option ${i + 1}`)}</b></button></li>`).join("")}</ul>`;
       break;
     case "SELECT_CARD": case "SELECT_TRIBUTE": case "SELECT_SUM": {
-      const cands = m.selects, must = p.kind === "SELECT_SUM" ? m.selects_must : [];
-      const filt = (document.getElementById("cf") as HTMLInputElement | null)?.value ?? "";
-      const seen = new Set<number>(); // Deck copies are interchangeable: show each once
-      const tiles: Tile[] = cands.map((c: any, i: number) => ({ c, i })).filter(({ c, i }: any) => {
-        if (c.location !== 1) return true;
-        if (seen.has(c.code)) return picks.includes(i);
-        seen.add(c.code); return true;
-      }).map(({ c, i }: any) => ({ code: c.code, attr: `data-pick="${i}"`, where: zoneName(c), pressed: picks.includes(i), order: picks.length > 1 ? picks.indexOf(i) + 1 : 0,
-        badge: p.kind === "SELECT_SUM" ? `<span class="amt">${c.amount & 0xffff}</span>` : "" }));
-      const sum = p.kind === "SELECT_SUM" ? [...must, ...picks.map((i) => cands[i])].reduce((a: number, c: any) => a + (c.amount & 0xffff), 0) : 0;
-      const min = p.kind === "SELECT_SUM" ? 1 : m.min, max = p.kind === "SELECT_SUM" ? cands.length : m.max;
-      const ready = picks.length >= min && picks.length <= max;
-      const g = tileGrid(tiles, "cf", filt, cands.length);
-      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), p.kind === "SELECT_SUM" ? `Reach ${m.amount}: now ${sum}.` : `Choose ${min === max ? min : `${min} to ${max}`}. ${picks.length} chosen.`,
-        `${g.input}<button type="button" class="btn gold" id="confirmPick" ${ready ? "" : "disabled"}>Confirm</button>`) + g.grid + `<p class="small">${auto}</p>`;
+      const cands = m.selects, must = p.kind === "SELECT_SUM" ? m.selects_must : [], sumK = p.kind === "SELECT_SUM";
+      const min = sumK ? 1 : m.min, max = sumK ? cands.length : m.max, full = picks.length >= max;
+      const cards: FanCard[] = [], deck = new Map<number, FanCard>(); // Deck copies are interchangeable: one card, ×N
+      cands.forEach((c: any, i: number) => {
+        const on = picks.includes(i), dup = c.location === 1 ? deck.get(c.code) : undefined;
+        if (dup && !on) { dup.n = (dup.n ?? 1) + 1; return; }
+        const f: FanCard = { code: c.code, group: locGroup(c.location), where: zoneName(c), on, no: !on && full, pick: !on && full ? "" : `data-pick="${i}"`, amt: sumK ? c.amount & 0xffff : undefined };
+        if (c.location === 1) deck.set(c.code, f);
+        cards.push(f);
+      });
+      const sum = sumK ? [...must, ...picks.map((i) => cands[i])].reduce((a: number, c: any) => a + (c.amount & 0xffff), 0) : 0;
+      fanPick = { cards: byLoc(cards), pick: { min, max, chosen: picks.map((i) => ({ code: cands[i].code, attr: `data-pick="${i}"` })) },
+        title: hintTitle(p.hint) || "Choose card(s)", sub: sumK ? `Reach ${m.amount}: now ${sum}.` : `Choose ${min === max ? min : `${min} to ${max}`}.`,
+        buttons: `<button type="button" class="linkish" data-auto="1">Let the engine choose</button><span class="count">${picks.length} / ${sumK ? "–" : max}</span><button type="button" class="btn gold" id="confirmPick" ${picks.length >= min && picks.length <= max ? "" : "disabled"}>Confirm</button>` };
       break;
     }
     case "SELECT_UNSELECT_CARD": {
       // the engine takes these one card at a time, and what it offers next depends on the cards already chosen (a Synchro
       // offers the non-Tuners once its Tuner is in): each click is sent at once, chosen cards stay marked, Confirm finishes
-      const done = m.unselect_cards.length;
-      const filt = (document.getElementById("cf") as HTMLInputElement | null)?.value ?? "";
-      const tiles: Tile[] = [
-        ...m.unselect_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${m.select_cards.length + i}}' title="Chosen: click to take it back"`, where: zoneName(c), pressed: true, order: done > 1 ? i + 1 : 0 })),
-        ...m.select_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${i}}'`, where: zoneName(c), pressed: false })),
-      ];
-      const g = tileGrid(tiles, "cf", filt, tiles.length);
-      const sub = m.can_finish ? `${done} chosen. Choose more, or Confirm.` : done ? `${done} chosen. Choose the next one.` : `Choose ${m.min === m.max ? m.min : `${m.min} to ${m.max}`}.`;
-      html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), sub,
-        `${g.input}${m.can_cancel && !done ? `<button type="button" class="btn" data-cancel="1" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" data-answer='{"t":"index","index":null}' ${m.can_finish ? "" : "disabled"}>Confirm</button>`) + g.grid;
+      const done = m.unselect_cards.length, ans = (i: number) => `data-answer='{"t":"index","index":${i}}'`;
+      const chosen = m.unselect_cards.map((c: any, i: number) => ({ c, attr: ans(m.select_cards.length + i) }));
+      fanPick = { cards: byLoc([...chosen.map(({ c, attr }: any) => ({ code: c.code, group: locGroup(c.location), where: zoneName(c), on: true, pick: attr })),
+          ...m.select_cards.map((c: any, i: number) => ({ code: c.code, group: locGroup(c.location), where: zoneName(c), on: false, pick: ans(i) }))]),
+        pick: { min: m.min, max: m.max, chosen: chosen.map(({ c, attr }: any) => ({ code: c.code, attr })) },
+        title: hintTitle(p.hint) || "Choose card(s)",
+        sub: m.can_finish ? "Choose more, or Confirm." : done ? "Choose the next one." : `Choose ${m.min === m.max ? m.min : `${m.min} to ${m.max}`}.`,
+        buttons: `<span class="count">${done} / ${m.max}</span>${m.can_cancel && !done ? `<button type="button" class="btn" data-cancel="1" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" data-answer='{"t":"index","index":null}' ${m.can_finish ? "" : "disabled"}>Confirm</button>` };
       break;
     }
     case "SELECT_PLACE": case "SELECT_DISFIELD":
@@ -494,8 +506,6 @@ function renderAsk() {
       html = bar("Declare a number", "", `<div class="choices">${m.options.map((v: number, i: number) => `<button type="button" class="btn" data-answer='{"t":"number","index":${i}}'>${v}</button>`).join("")}</div>`);
       break;
     case "ANNOUNCE_RACE": case "ANNOUNCE_ATTRIB": {
-      const RACES = ["Warrior", "Spellcaster", "Fairy", "Fiend", "Zombie", "Machine", "Aqua", "Pyro", "Rock", "Winged Beast", "Plant", "Insect", "Thunder", "Dragon", "Beast", "Beast-Warrior", "Dinosaur", "Fish", "Sea Serpent", "Reptile", "Psychic", "Divine-Beast", "Creator God", "Wyrm", "Cyberse", "Illusion"];
-      const ATTR = ["EARTH", "WATER", "FIRE", "WIND", "LIGHT", "DARK", "DIVINE"];
       const race = p.kind === "ANNOUNCE_RACE", t = race ? "races" : "attributes";
       html = bar(race ? "Declare a Type" : "Declare an Attribute", "", "") + `<div class="choices" style="margin-top:8px">${(race ? RACES : ATTR).map((n, i) => (m.available & 2 ** i ? `<button type="button" class="btn" data-answer='{"t":"${t}","${t}":[${2 ** i}]}'>${n}</button>` : "")).join("")}</div>`;
       break;
@@ -507,12 +517,24 @@ function renderAsk() {
       html = bar(p.kind, "No panel for this question yet.", auto);
   }
   const body = viewing + who + html + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain;
-  // zone choice stays docked under the field, without a backdrop: you answer it by clicking the glowing zones
-  if (html && !show && p.kind !== "SELECT_PLACE" && p.kind !== "SELECT_DISFIELD") {
-    const undoable = viewAt ?? work.log.length;
-    setDlg(p, body + err + (undoable ? `<div class="foot"><button type="button" class="linkish" data-undo="1">Undo the last step (Ctrl+Z)</button></div>` : ""));
+  const undoLink = viewAt ?? work.log.length ? `<button type="button" class="linkish" data-undo="1">Undo<span class="long"> the last step (Ctrl+Z)</span></button>` : "";
+  if (fanPick && !show) {
+    // card picks: the same fan as the piles, the question in the header, Confirm in the footer
+    pileLoc = null;
+    const fresh = dlgFor !== p;
+    if (fresh) fanQ = ""; // a new question starts unfiltered
+    setDlg(p, fanBody(fanPick, `<header class="fhead">${src}<h2 id="dlgQ">${esc(fanPick.title)}</h2><span class="h-sp"></span>${fanPick.cards.length > 8 ? findBox() : ""}</header>`,
+      `<footer class="pickbar"><p class="sub">${esc(fanPick.sub)}</p>${undoLink}${fanPick.buttons}</footer>`, viewing + who + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain + err, fresh));
+    dock(""); fanFocus(fanCur, false);
+  } else if (html && !show && p.kind !== "SELECT_PLACE" && p.kind !== "SELECT_DISFIELD") {
+    // zone choice stays docked under the field, without a backdrop: you answer it by clicking the glowing zones
+    pileLoc = null;
+    setDlg(p, body + err + (undoLink ? `<div class="foot">${undoLink}</div>` : ""));
     dock("");
-  } else { setDlg(null); dock(body + err, html ? (p.opponent ? " opp-q" : " need") : ""); }
+  } else {
+    dock(body + err, html ? (p.opponent ? " opp-q" : " need") : "");
+    if (pileLoc != null && !show) renderPile(); else setDlg(null);
+  }
   if (fxPicking >= 0) mountFxPick();
   const h = document.getElementById("cbAnnounce");
   if (h) combobox(h, "Search a card name", () => true, (c) => answer({ t: "card", code: c }));
@@ -835,7 +857,7 @@ function render() {
   if (!st) { $("ask").hidden = false; $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
   if (!document.body.classList.contains("busy")) scheduleFx();
   computeTargets();
-  renderOpp(); renderLocks(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide(); renderPile();
+  renderOpp(); renderLocks(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide();
   if (!document.body.classList.contains("busy")) busy(null);
 }
 
@@ -870,31 +892,145 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
   } else if (el.dataset.pile) openPile(+el.dataset.pile);
 }
 
-// ---------- Deck, GY, banished, Extra Deck: the same card dialog as every other choice ----------
-let pileLoc: number | null = null, pileFilter = "";
-const PILES: Record<number, string> = { 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" };
-function openPile(loc: number) { if (pileLoc !== loc) pileFilter = ""; pileLoc = loc; closeMenu(); renderPile(); ($("pile").querySelector("button,input") as HTMLElement | null)?.focus(); }
-function closePile() { if (pileLoc == null) return; const loc = pileLoc; pileLoc = null; $("pile").hidden = true; (document.querySelector(`[data-pile="${loc}"]`) as HTMLElement | null)?.focus(); }
-function renderPile() {
-  const el = $("pile");
-  if (pileLoc == null || !st) { el.hidden = true; return; }
-  const loc = pileLoc, P = st.board.players[0];
-  const byCard = new Map<string, Offer[]>();
-  for (const o of offersIn(loc)) byCard.set(key(o.card), [...(byCard.get(key(o.card)) ?? []), o]);
-  const acts: Tile[] = [...byCard.entries()].map(([k, os]) => ({ code: os[0].card.code, attr: os.length === 1 ? `data-answer='${esc(JSON.stringify(os[0].answer))}'` : `data-pileact="${esc(k)}"`, where: os.length === 1 ? os[0].label : `${os.length} actions`, detail: os.length === 1 ? os[0].detail : "" }));
-  const cards: number[] = loc === 16 ? P.grave.map((c: any) => c.code).reverse() : loc === 32 ? P.banished.map((c: any) => c.code).reverse() : loc === 64 ? [...new Set<number>(P.extraCodes ?? [])].sort((a, b) => nm(a).localeCompare(nm(b))) : [];
-  const n = loc === 1 ? P.deck : loc === 64 ? P.extra : cards.length;
-  const more = loc === 64 && work.setup.extra.mode === "list" && st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
-  const all = tileGrid(cards.map((c) => ({ code: c, attr: `data-peekonly="1"`, where: loc === 64 ? edKind(c) : "" })), "pf", pileFilter, cards.length);
-  const sec = (title: string, body: string) => `<p class="small muted sec">${title}</p>${body}`;
-  el.innerHTML = `<div class="row"><p class="q"><b>${PILES[loc]}</b><small>${n.toLocaleString()} card(s)${loc === 16 || loc === 32 ? ", newest first" : ""}</small></p>${all.input}<button type="button" class="btn" id="pileClose">Close</button></div>`
-    + (acts.length ? sec("You can act now", `<ul class="cgrid">${acts.map(tile).join("")}</ul>`) : st.prompt?.kind === "SELECT_IDLECMD" ? "" : sec("Answer the engine's question first", ""))
-    + (more ? `<div id="more">${sec("Checking every Extra Deck monster against the duel…", "")}</div>` : "")
-    + (cards.length ? sec(loc === 64 ? "In your Extra Deck" : `All ${cards.length}`, all.grid) : loc === 1 ? sec("Searches and draws come from here. Its order is hidden.", "") : "");
-  el.hidden = false;
-  if (more) moreSummons(new Set(offersIn(64).map((o) => o.card.code)));
+// ---------- the card fan: Deck, GY, banished, Extra Deck and every card pick share one dialog ----------
+// All cards overlap in one fan along the bottom; pointer or ←/→ riffles through them; the current card shows large above,
+// with its full text and what you can do with it. GY / banished keep their order (newest left) as a timeline.
+interface FanCard { code: number; group: string; n?: number; hot?: boolean; acts?: Offer[]; pull?: boolean; wait?: boolean; pick?: string; on?: boolean; no?: boolean; where?: string; amt?: number }
+interface Fan { cards: FanCard[]; loc?: number; timeline?: boolean; idle?: boolean; empty?: string; pick?: { min: number; max: number; chosen: { code: number; attr: string }[] } }
+let fan: Fan = { cards: [] }, fanSeq: FanCard[] = [], fanCur = 0, fanCode = 0, fanQ = "";
+const FAN_CAP = 300;
+const GROUP_ORDER = ["Hand", "Field", "GY", "Banished", "Deck", "Extra Deck", "Material", "Other"];
+const locGroup = (loc: number) => ({ 1: "Deck", 2: "Hand", 4: "Field", 8: "Field", 16: "GY", 32: "Banished", 64: "Extra Deck", 128: "Material" } as Record<number, string>)[loc] ?? "Other";
+/** Pick candidates grouped by where they are (hand, field, GY…), engine order within. */
+const byLoc = (cs: FanCard[]) => [...cs].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
+const lvOf = (c: number) => (rows.get(c)?.[6] ?? 0) & 0xff;
+const byKind = (a: number, b: number) => kindRank(a) - kindRank(b) || lvOf(a) - lvOf(b) || nm(a).localeCompare(nm(b));
+const kindRank = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? 3 : 0) : typ(c) & T.SPELL ? 1 : 2);
+const ACT_MARK = `<span class="act" aria-hidden="true"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5v9l7-4.5z"/></svg></span>`;
+const findBox = () => `<label class="find"><span class="sr">Filter the cards</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg><input id="ff" type="search" placeholder="Filter…" value="${esc(fanQ)}" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>`;
+
+/** The dialog's html: header, notes, the big card + its text (filled by fanFocus), the fan, footer. */
+function fanBody(f: Fan, head: string, foot = "", notes = "", fresh = false): string {
+  fan = f;
+  const q = fanQ.trim().toLowerCase();
+  fanSeq = q ? f.cards.filter((c) => c.on || (!c.wait && nm(c.code).toLowerCase().includes(q))) : f.cards;
+  const at = fanCode ? fanSeq.findIndex((c) => c.code === fanCode) : -1;
+  fanCur = at >= 0 ? at : fresh ? 0 : Math.min(fanCur, Math.max(0, fanSeq.length - 1));
+  let prev = "";
+  const lis = fanSeq.slice(0, FAN_CAP).map((s, i) => {
+    const first = s.group !== prev; prev = s.group;
+    let k = i; while (first && k < fanSeq.length && fanSeq[k].group === s.group) k++;
+    // a label never runs over the next group's: it is cut to its own cards' width (the jump buttons carry the full name)
+    const lbl = first && s.group ? `${i && !f.timeline ? `<li class="gap" aria-hidden="true"></li>` : ""}<li class="lbl${s.hot || s.pull ? " hot" : ""}" aria-hidden="true"><span style="max-width:${(k - i - 1) * 34 + 76}px">${esc(s.group)}</span></li>` : "";
+    const label = s.wait ? "Checking what else your field can summon" : `${nm(s.code)}${s.n && s.n > 1 ? `, ${s.n} copies` : ""}${s.where && f.pick ? `, ${s.where}` : ""}${s.acts?.length || s.pull ? ", you can act on it" : ""}`;
+    const pressed = f.pick && !s.wait ? ` aria-pressed="${!!s.on}"` : "";
+    return `${lbl}<li data-i="${i}"${i === fanCur ? ` class="cur"` : ""}><button type="button" class="fc${s.no ? " no" : ""}${s.wait ? " wait" : ""}" data-i="${i}" data-fc="${s.code}" ${s.pick ?? ""} tabindex="${i === fanCur ? 0 : -1}" aria-label="${esc(label)}"${pressed}${s.no ? ` aria-disabled="true"` : ""}>${s.wait ? `<span class="ph">Checking…</span>` : img(s.code, 72, 105)}${(s.acts?.length || s.pull) && !f.pick ? ACT_MARK : ""}${s.n && s.n > 1 ? `<span class="x">×${s.n}</span>` : ""}${s.amt != null ? `<span class="x amt">${s.amt}</span>` : ""}</button></li>`;
+  }).join("") + (fanSeq.length > FAN_CAP ? `<li class="more">${fanSeq.length - FAN_CAP} more: type in the filter</li>` : "");
+  // nothing in the pile (the every-card Deck): just say what it is, in a short dialog
+  if (!f.cards.length) return head + (notes ? `<div class="fnotes">${notes}</div>` : "") + `<p class="fnone">${esc(f.empty ?? "No cards here.")}</p><ul class="fan" id="fan" hidden></ul>` + foot;
+  return head + (notes ? `<div class="fnotes">${notes}</div>` : "")
+    + `<div class="fmain"><div class="fhero" id="fhero"></div><div class="finfo" id="finfo"></div></div>`
+    + `<div class="fanwrap"><ul class="fan" id="fan" aria-label="Cards">${lis || `<li class="fempty">${esc(q ? "No card matches the filter." : f.empty ?? "No cards here.")}</li>`}</ul></div>` + foot;
 }
-/** Every Extra Deck monster the current board can summon (separate check in the worker), listed under the Extra Deck menu. */
+
+/** Make card i the current one: the big card, its text and actions; `move` also puts keyboard focus on it. */
+function fanFocus(i: number, move = true) {
+  const list = document.getElementById("fan"), info = document.getElementById("finfo"), hero = document.getElementById("fhero");
+  if (!list || !info || !hero) return;
+  if (!fanSeq.length) { hero.innerHTML = ""; info.innerHTML = `<div class="fi-head"><p class="fstatus">${esc(fanQ ? "No card matches the filter." : fan.empty ?? "No cards here.")}</p></div>`; return; }
+  fanCur = Math.max(0, Math.min(Math.min(fanSeq.length, FAN_CAP) - 1, i)); fanCode = fanSeq[fanCur].code;
+  list.querySelectorAll("li.cur").forEach((x) => x.classList.remove("cur"));
+  const li = list.querySelector<HTMLElement>(`li[data-i="${fanCur}"]`)!, b = li.querySelector<HTMLElement>(".fc")!;
+  li.classList.add("cur");
+  list.querySelectorAll<HTMLElement>(".fc[tabindex='0']").forEach((x) => { x.tabIndex = -1; });
+  b.tabIndex = 0;
+  if (move) b.focus({ preventScroll: true });
+  // keep it in view (not scrollIntoView: it scrolls the page too); the card is 72px wide over a narrower slot
+  const l = li.offsetLeft, r = l + 92;
+  if (l - 28 < list.scrollLeft) list.scrollLeft = l - 28; else if (r > list.scrollLeft + list.clientWidth) list.scrollLeft = r - list.clientWidth;
+  const s = fanSeq[fanCur];
+  hero.innerHTML = s.wait ? `<span class="fbig wait"></span>` : `<span class="fbig" data-fc="${s.code}"><img src="${big(s.code)}" alt="" width="210" height="306"></span>`;
+  info.innerHTML = fanInfo(s);
+}
+
+function fanInfo(s: FanCard): string {
+  if (s.wait) return `<div class="fi-head"><p class="pos">Extra Deck</p><h3>Checking…</h3><p class="fstatus">Checking every Extra Deck monster against your field (a few seconds). The ones you can summon appear here.</p></div>`;
+  const [tl, stats] = cardLines(s.code), all = fan.cards, k = all.indexOf(s), n = all.length;
+  const pos = fan.pick ? s.where ?? "" : fan.timeline ? `${k + 1} of ${n} · ${k === 0 ? (n > 1 ? "sent last" : "only card") : k === n - 1 ? "sent first" : `${k} sent after it`}` : `${fanCur + 1} of ${fanSeq.length}${s.group ? ` · ${s.group}` : ""}`;
+  const pk = fan.pick;
+  const status = pk ? (s.on ? `<p class="fstatus ok">Chosen.</p>` : s.no ? `<p class="fstatus">You've chosen ${pk.max}. Unselect one to choose this.</p>` : `<p class="fstatus">Can be chosen.</p>`)
+    : !fan.idle ? `<p class="fstatus">Actions open when it's your move.</p>`
+    : s.acts?.length ? `<p class="fstatus ok">You can act on it now.</p>`
+    : s.pull ? `<p class="fstatus ok">Summonable now with your field. It isn't in your Extra Deck yet: adding it isn't a step.</p>`
+    : fan.loc === 64 ? `<p class="fstatus">Not summonable with your current field.</p>` : "";
+  const btns = pk ? (s.pick ? `<button type="button" class="btn fa${s.on ? "" : " gold"}" ${s.pick}><b>${s.on ? "Unselect" : "Choose"} <kbd>Space</kbd></b></button>` : "")
+    : s.pull ? `<button type="button" class="btn fa gold" data-pull="${s.code}"><b>Add and summon <kbd>Enter</kbd></b></button>`
+    : (s.acts ?? []).map((o, j) => `<button type="button" class="btn fa${j ? "" : " gold"}" data-answer='${esc(JSON.stringify(o.answer))}'><b>${esc(o.label)}${j ? "" : " <kbd>Enter</kbd>"}</b>${o.detail ? `<span>${esc(o.detail)}</span>` : ""}</button>`).join("");
+  const text = texts[s.code]?.[0];
+  let bot = "";
+  if (pk) {
+    const slots = Math.max(pk.chosen.length, Math.min(pk.max, 8));
+    bot = `<div class="fbot tray" role="group" aria-label="Chosen">${Array.from({ length: slots }, (_, j) => pk.chosen[j]
+      ? `<button type="button" ${pk.chosen[j].attr} aria-label="Unselect ${esc(nm(pk.chosen[j].code))}" title="Unselect">${img(pk.chosen[j].code, 56, 82)}<b>${j + 1}</b></button>`
+      : `<span class="slot">${j + 1}</span>`).join("")}</div>`;
+  } else {
+    const groups = fanSeq.map((c, i) => ({ c, i })).filter(({ c, i }) => c.group && (i === 0 || fanSeq[i - 1].group !== c.group) && i < FAN_CAP);
+    bot = `<div class="fbot jump">${groups.length > 1 ? groups.map(({ c, i }) => `<button type="button" data-jump="${i}" class="${c.hot || c.pull ? "hot" : ""}">${esc(c.group)}${fan.timeline || c.wait ? "" : `<span>${fanSeq.filter((x) => x.group === c.group).length}</span>`}</button>`).join("") : ""}<span class="hint"><kbd>←</kbd><kbd>→</kbd> riffle · <kbd>/</kbd> filter</span></div>`;
+  }
+  return `<div class="fi-head"><p class="pos">${esc(pos)}</p><h3>${esc(nm(s.code))}</h3>${tl ? `<p class="tl">${esc(tl)}</p>` : ""}${stats ? `<p class="tl stats">${esc(stats)}</p>` : ""}${s.n && s.n > 1 ? `<p class="tl">${s.n} copies</p>` : ""}${status}${btns ? `<div class="facts">${btns}</div>` : ""}</div>`
+    + `<div class="ftext" tabindex="0" role="region" aria-label="Card text">${text ? esc(text) : `<span class="muted">No card text.</span>`}</div>` + bot;
+}
+
+// ---------- the piles ----------
+let pileLoc: number | null = null;
+const PILES: Record<number, string> = { 1: "Deck", 16: "GY", 32: "Banished", 64: "Extra Deck" };
+function openPile(loc: number) { if (pileLoc !== loc) { fanQ = ""; fanCode = 0; fanCur = 0; } pileLoc = loc; closeMenu(); renderPile(); }
+function closePile() { if (pileLoc == null) return; pileLoc = null; setDlg(null); }
+const settled = new WeakMap<Promise<any>, any>(), watched = new WeakSet<Promise<any>>();
+function renderPile() {
+  if (pileLoc == null || !st) return;
+  const loc = pileLoc, P = st.board.players[0], idle = st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent;
+  // what you can do now, per card (a GY card by its place, Deck / Extra Deck copies by code)
+  const byKey = new Map<string, Offer[]>(), byCode = new Map<number, Offer[]>();
+  for (const o of offersIn(loc)) byKey.set(key(o.card), [...(byKey.get(key(o.card)) ?? []), o]);
+  for (const os of byKey.values()) if (!byCode.has(os[0].card.code)) byCode.set(os[0].card.code, os);
+  const count = (l: number) => (l === 1 ? P.deck : l === 16 ? P.grave.length : l === 32 ? P.banished.length : P.extra);
+  const f: Fan = { cards: [], loc, idle };
+  if (loc === 16 || loc === 32) {
+    // newest at the left: the fan reads as a timeline
+    const list = [...(loc === 16 ? P.grave : P.banished)].reverse();
+    f.timeline = true;
+    f.cards = list.map((c: any, i: number) => ({ code: c.code, group: i === 0 ? "Newest" : i === list.length - 1 ? "Oldest" : "", acts: byKey.get(`0.${loc}.${c.sequence}`) }));
+  } else if (loc === 64) {
+    const n = new Map<number, number>();
+    for (const c of (P.extraCodes ?? []) as number[]) n.set(c, (n.get(c) ?? 0) + 1);
+    const codes = [...n.keys()].sort(byKind), now = codes.filter((c) => byCode.has(c));
+    f.cards = now.map((c) => ({ code: c, n: n.get(c), group: "Summonable now", hot: true, acts: byCode.get(c) }));
+    // the real-duel check of every Extra Deck monster: what else this field can summon (cached per position, async)
+    if (idle && work.setup.extra.mode === "list") {
+      const pr = summonsFor(effective(work.setup), shownLog()), r = settled.get(pr);
+      if (r === undefined) {
+        f.cards.push({ code: 0, group: "Also summonable", wait: true });
+        if (!watched.has(pr)) { watched.add(pr); pr.then(() => { if (pileLoc === 64) renderPile(); }); }
+      } else if (r.error) f.empty = `Board check failed: ${r.error}`;
+      else f.cards.push(...[...new Set<number>(r.summons)].filter((c) => !n.has(c)).sort(byKind).map((c) => ({ code: c, group: "Not in your Extra Deck", pull: true })));
+    }
+    f.cards.push(...codes.filter((c) => !byCode.has(c)).sort((a, b) => ["Fusion", "Synchro", "Xyz", "Link"].indexOf(edKind(a)) - ["Fusion", "Synchro", "Xyz", "Link"].indexOf(edKind(b)) || byKind(a, b))
+      .map((c) => ({ code: c, n: n.get(c), group: edKind(c) })));
+    if (!f.cards.length) f.empty = f.empty ?? "Your Extra Deck is empty. Add monsters in Deck (top bar), or from the search.";
+  } else {
+    // the Deck: a real list stacks its copies (×N); the every-card Deck only says what it is. Its order is never shown.
+    const codes: number[] | null = P.deckCodes ?? null, n = new Map<number, number>();
+    for (const c of codes ?? [...byCode.keys()]) n.set(c, (n.get(c) ?? 0) + 1);
+    f.cards = [...n.keys()].sort(byKind).map((c) => ({ code: c, n: n.get(c), acts: byCode.get(c), group: ["Monsters", "Spells", "Traps", "Extra Deck"][kindRank(c)] }));
+    f.empty = `${P.deck.toLocaleString()} cards: every card in the format. Searches and draws come from here; its order is hidden.`;
+  }
+  const tabs = `<div class="seg ftabs" role="group" aria-label="Pile">${[1, 16, 32, 64].map((l) => `<button type="button" data-tab="${l}" aria-pressed="${l === loc}">${PILES[l]}<b>${count(l).toLocaleString()}</b></button>`).join("")}</div>`;
+  const fresh = dlgFor !== `pile:${loc}`;
+  setDlg(`pile:${loc}`, fanBody(f, `<header class="fhead"><h2 id="dlgQ">${PILES[loc]}<small>${count(loc).toLocaleString()}</small></h2><span class="h-sp"></span>${tabs}${findBox()}<button type="button" class="iconbtn" id="pileClose" data-cancel="1" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg></button></header>`,
+    "", lastError ? `<p class="err">${esc(lastError)}</p>` : "", fresh));
+  fanFocus(fanCur, false);
+}
 /** Summons check results by [setup, answers]: going back to a step reuses them, and a check still running is shared. */
 const summonsCache = new Map<string, Promise<any>>();
 function summonsFor(setup: SimSetup, log: LogEntry[]): Promise<any> {
@@ -902,20 +1038,12 @@ function summonsFor(setup: SimSetup, log: LogEntry[]): Promise<any> {
   let p = summonsCache.get(key);
   if (!p) {
     p = new Promise<any>((res) => fxPost({ op: "summons", setup, log }, res));
-    p.then((r) => { if (r.error) summonsCache.delete(key); });
+    const q = p;
+    p.then((r) => { settled.set(q, r); if (r.error) summonsCache.delete(key); });
     summonsCache.set(key, p);
     if (summonsCache.size > 64) summonsCache.delete(summonsCache.keys().next().value!);
   }
   return p;
-}
-async function moreSummons(have: Set<number>) {
-  const r = await summonsFor(effective(work.setup), shownLog());
-  const host = document.getElementById("more"); if (!host || pileLoc !== 64) return;
-  if (r.error) { host.innerHTML = `<p class="small muted sec">Board check failed: ${esc(r.error)}</p>`; return; }
-  const f = pileFilter.toLowerCase();
-  const codes = [...new Set<number>(r.summons)].filter((c) => !have.has(c) && (!f || nm(c).toLowerCase().includes(f))).sort((a, b) => nm(a).localeCompare(nm(b)));
-  host.innerHTML = `<p class="small muted sec">${codes.length ? `Also summonable now (${codes.length}): adds it, then summon it` : f ? "No summonable monster matches the filter" : "No other Extra Deck monster can be summoned now"}${(st.hints ?? []).some(([p]: number[]) => p === 0) ? ". The restrictions on you this turn apply." : ""}</p>`
-    + (codes.length ? `<ul class="cgrid">${codes.map((c) => tile({ code: c, attr: `data-pull="${c}"`, where: edKind(c), detail: texts[c]?.[0]?.split("\n")[0] ?? "" })).join("")}</ul>` : "");
 }
 document.addEventListener("contextmenu", (e) => {
   const el = (e.target as HTMLElement).closest("[data-card],[data-pile]") as HTMLElement | null;
@@ -1044,8 +1172,8 @@ function toast(t: string, action?: string, run?: () => void) {
 document.addEventListener("click", async (e) => {
   const t = e.target as HTMLElement;
   const b = t.closest("button") as HTMLButtonElement | null;
-  if (!t.closest(".menu") && !b?.matches("[data-card],[data-pile],[data-pileact]")) closeMenu();
-  if (pileLoc != null && !t.closest("#pile,.menu,[data-pile]")) closePile();
+  if (!t.closest(".menu") && !b?.matches("[data-card],[data-pile]")) closeMenu();
+  if (pileLoc != null && !t.closest("#dlg,.menu,[data-pile]")) closePile(); // the backdrop closes the pile viewer
   if (!t.closest(".pop") && !t.closest("#fmtBtn,#deckBtn,#addOpp,#saveBtn,#combosBtn")) closePop();
   if (!b || b.disabled) return;
   if (show) {
@@ -1056,9 +1184,12 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (b.id === "showBtn") { await showStart(); return; }
+  // a fan card: it becomes the current one; in a pick it is also chosen (its data-pick / data-answer below)
+  if (b.classList.contains("fc")) { fanFocus(+b.dataset.i!); if (!b.dataset.pick && !b.dataset.answer) return; }
   if (b.dataset.answer) { closeMenu(); await answer(JSON.parse(b.dataset.answer)); return; }
   if (b.id === "pileClose") { closePile(); return; }
-  if (b.dataset.pileact) { const os = offersIn(pileLoc!).filter((o) => key(o.card) === b.dataset.pileact); const r = b.getBoundingClientRect(); openMenu(`<div class="grp">${esc(nm(os[0].card.code))}</div>${menuItems(os)}`, r.right + 6, r.top, b); return; }
+  if (b.dataset.tab) { openPile(+b.dataset.tab); return; }
+  if (b.dataset.jump) { fanFocus(+b.dataset.jump); return; }
   if (b.dataset.undo) { await undo(); return; }
   if (b.dataset.auto) { await answer({ t: "auto" }); return; }
   if (b.dataset.target) { const z = targets.get(b.dataset.target); if (z) await answer({ t: "places", places: [z] }); return; }
@@ -1132,8 +1263,7 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
   if (t.id === "q") renderSide();
-  if (t.id === "pf") { const pos = t.selectionStart; pileFilter = t.value; renderPile(); const el = document.getElementById("pf") as HTMLInputElement; el.focus(); el.setSelectionRange(pos, pos); }
-  if (t.id === "cf") { const v = t.value, pos = t.selectionStart; renderAsk(); const el = document.getElementById("cf") as HTMLInputElement; el.value = v; el.focus(); el.setSelectionRange(pos, pos); }
+  if (t.id === "ff") { const pos = t.selectionStart; fanQ = t.value; fanCode = 0; fanCur = 0; if (pileLoc != null) renderPile(); else renderAsk(); const el = document.getElementById("ff") as HTMLInputElement | null; el?.focus(); el?.setSelectionRange(pos, pos); }
 });
 document.addEventListener("keydown", (e) => {
   if (show) {
@@ -1145,6 +1275,16 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault(); return;
   }
   if (!$("dlgwrap").hidden) { // the question dialog keeps focus: Tab cycles inside it, Esc cancels where the question can be cancelled
+    const tg = e.target as HTMLElement, typing = !!tg.closest?.("input,textarea");
+    if (document.getElementById("fan") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // the fan: ←/→ riffle (Home/End/PageUp/PageDown on a card), / filters, Enter on a card does its first action, Esc empties the filter first
+      const onCard = !!tg.closest?.(".fc"), d = typing ? null : ({ ArrowRight: 1, ArrowLeft: -1, ...(onCard ? { Home: -1e4, End: 1e4, PageDown: 8, PageUp: -8 } : {}) } as Record<string, number>)[e.key];
+      if (d != null) { e.preventDefault(); fanFocus(fanCur + d); return; }
+      if (e.key === "/" && !typing) { e.preventDefault(); const f = document.getElementById("ff") as HTMLInputElement | null; f?.focus(); f?.select(); return; }
+      if (e.key === "Enter" && onCard && !fan.pick) { e.preventDefault(); $("dlg").querySelector<HTMLElement>(".facts .btn")?.click(); return; }
+      if (e.key === "Enter" && tg.id === "ff") { e.preventDefault(); fanFocus(fanCur); return; }
+      if (e.key === "Escape" && tg.id === "ff" && (tg as HTMLInputElement).value) { e.preventDefault(); fanQ = ""; fanCode = 0; if (pileLoc != null) renderPile(); else renderAsk(); return; }
+    }
     const fs = dlgFocusables(), i = fs.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Tab" && fs.length) { e.preventDefault(); fs[(i + (e.shiftKey ? -1 : 1) + fs.length) % fs.length].focus(); return; }
     if (e.key === "Escape") { ($("dlg").querySelector("[data-cancel]") as HTMLButtonElement | null)?.click(); return; }
@@ -1154,6 +1294,10 @@ document.addEventListener("keydown", (e) => {
 
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && menu.hidden && pop.hidden && pileLoc == null && !(e.target as HTMLElement).closest?.("input,textarea,select,[role=dialog],.ask,.seg,.side")) { e.preventDefault(); stepBy(e.key === "ArrowLeft" ? -1 : 1); }
 });
+
+// riffle: the pointer moving across the fan moves the big card; a mouse wheel scrolls the fan sideways
+document.addEventListener("mouseover", (e) => { const b = (e.target as HTMLElement).closest?.(".fc") as HTMLElement | null; if (b && +b.dataset.i! !== fanCur) fanFocus(+b.dataset.i!, false); });
+document.addEventListener("wheel", (e) => { const f = (e.target as HTMLElement).closest?.(".fan") as HTMLElement | null; if (f && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { f.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 
 // ---------- preview: hover (or focus) a card to read it ----------
 const peek = $("peek");
@@ -1190,7 +1334,7 @@ for (const ev of ["mousedown", "contextmenu", "scroll", "keydown"]) document.add
 document.addEventListener("error", (e) => {
   const t = e.target as HTMLElement;
   if (t.tagName !== "IMG" || t.classList.contains("peek-img")) return;
-  const code = +((t.closest("[data-code]") as HTMLElement | null)?.dataset.code ?? 0);
+  const host = t.closest("[data-code],[data-fc]") as HTMLElement | null, code = +(host?.dataset.code ?? host?.dataset.fc ?? 0);
   const ph = document.createElement("span"); ph.className = "noart"; ph.textContent = code ? nm(code) : "";
   t.replaceWith(ph);
 }, true);

@@ -350,6 +350,8 @@ export class SimSession {
       extraFaceUp: q(p, LOC.EXTRA).filter((c: any) => c && c.position & POS.FACEUP_ATTACK || c?.position & POS.FACEUP_DEFENSE),
       deck: this.duel.count(p, LOC.DECK), extra: this.duel.count(p, LOC.EXTRA),
       extraCodes: p === 0 ? q(p, LOC.EXTRA).filter(Boolean).map((c: any) => c.code) : [],
+      // a real deck list (not the every-card Deck, ~12,000) for the pile viewer; its order is never shown
+      deckCodes: p === 0 && this.duel.count(p, LOC.DECK) <= 400 ? q(p, LOC.DECK).filter(Boolean).map((c: any) => c.code) : null,
     });
     const field = core.duelQueryField(h);
     return { players: [side(0), side(1)], lp: [8000, 8000], chain: plain(field.chain) };
