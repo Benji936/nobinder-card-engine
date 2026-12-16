@@ -580,7 +580,7 @@ function renderSteps() {
   $("steps").innerHTML = items.join("") + tail;
   $("stepInfo").innerHTML = `${gs.length - 1} step(s)${viewAt != null ? ` · looking at step ${cur}` : ""}<br>Click a step to go back to it`;
   if (viewAt == null) $("steps").scrollLeft = 1e6;
-  else $("steps").querySelector(".cur")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  else { const c = $("steps").querySelector<HTMLElement>(".cur"); if (c) $("steps").scrollLeft = c.offsetLeft - $("steps").clientWidth / 2 + c.offsetWidth / 2; } // not scrollIntoView: it scrolls the page too
   ($("stepPrev") as HTMLButtonElement).disabled = cur <= 0;
   ($("stepNext") as HTMLButtonElement).disabled = viewAt == null;
 }
