@@ -61,9 +61,13 @@ body.busy { cursor: progress; }
 /* field cards follow the window: 3 rows + question + hand fit the height (546px = top 52, steps 132, opponent 54, question 72,
    hand 176, padding 60), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits beside the search */
 .table { --lock-h: 0px; --card-h: clamp(80px, min(calc((100vh - 546px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
-  grid-area: table; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
+  grid-area: table; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; min-width: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
 .opp { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line); font-size: 14px; min-height: 53px; flex-wrap: wrap; }
 .opp .lbl { color: var(--opp); font-weight: 600; }
+/* the opponent's row shares the top line with the turn buttons (its right corner: clear of the restrictions and the search) */
+.table > * { grid-column: 1 / -1; }
+.table > .opp { grid-column: 1; }
+.turn { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 8px; padding: 0 20px 0 0; border-bottom: 1px dashed var(--line); }
 .fg { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px; border-radius: var(--r-s); background: var(--opp-soft); border: 1px solid rgba(224, 122, 107, .35); }
 .fg img { width: 22px; height: 32px; border-radius: 2px; }
 .fg .when { color: var(--ink-3); font-size: 12px; }
@@ -111,6 +115,16 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 /* card lists (materials, targets, searches) float over the field: in the grid row they pushed the hand out of view */
 .ask.big { position: absolute; z-index: 10; left: 20px; right: 20px; top: 62px; max-height: calc(100% - 62px - 190px); box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
 .ask.opp-q { border-color: var(--opp); }
+/* the question dialog: centred over a dimmed (still readable) board */
+.dlgwrap { position: fixed; inset: 0; z-index: 38; /* over the search drawer, under pop/menu/preview */ display: grid; place-items: center; padding: 24px; background: rgba(5, 12, 9, .5); animation: dlg-fade .14s ease; }
+.dlgwrap[hidden] { display: none; }
+.ask.dlg { margin: 0; width: min(560px, 100%); max-height: min(84vh, 100%); padding: 16px 18px; box-shadow: 0 24px 64px rgba(0, 0, 0, .6); animation: dlg-in .16s ease; }
+.ask.dlg:focus { outline: none; }
+.ask.dlg.wide { width: min(880px, 100%); }
+.dlg .foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); text-align: right; }
+body.busy .dlgwrap { pointer-events: none; }
+@keyframes dlg-fade { from { opacity: 0; } }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
 .ask .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ask .row > img { width: 34px; height: 50px; border-radius: 3px; }
 .ask .q { flex: 1; min-width: 240px; margin: 0; }
@@ -329,7 +343,7 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
 .showbar .seg button { flex: none; height: 32px; padding: 0 10px; font-variant-numeric: tabular-nums; }
 #showBtn svg { width: 12px; height: 12px; }
 .showing .app { grid-template-rows: 0 minmax(0, 1fr) 76px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; --side-w: 40px; }
-.showing :is(.top, .side, .hist, .ask, #pile, .menu, .pop, .sidelaunch, #addOpp, [data-rmopp], .handlbl br, .handlbl .hint) { display: none !important; }
+.showing :is(.top, .side, .hist, .ask, .dlgwrap, .turn, #pile, .menu, .pop, .sidelaunch, #addOpp, [data-rmopp], .handlbl br, .handlbl .hint) { display: none !important; }
 .showing .table { --card-h: clamp(80px, min(calc((100vh - 400px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - 136px) / 6.4)), 180px); }
 .showing :is(.cardbtn, .z, [data-pile]) { cursor: default; }
 .showing .cardbtn.act::after, .showing button.z.target { display: none; } /* no "you can act here" marks while watching */
@@ -369,6 +383,8 @@ button.z.target { border: 2px solid var(--gold); background: var(--gold-soft); c
   .opp { padding: 8px 12px; gap: 8px; }
   .locks { padding: 6px 12px; }
   .ask { margin: 0 12px; }
+  .dlgwrap { padding: 12px; }
+  .turn { padding-right: 12px; }
   .ask.big { left: 12px; right: 12px; }
   .ask .q { min-width: 0; flex-basis: 100%; }
   .hist { grid-template-columns: auto minmax(0, 1fr); }

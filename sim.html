@@ -29,6 +29,7 @@
 
   <main class="table" id="table" aria-label="Your field">
     <div class="opp" id="opp" aria-label="Opponent"></div>
+    <div class="turn" id="turn" role="group" aria-label="Turn"></div>
     <div class="locks" id="locks" role="region" aria-label="Restrictions on you this turn"></div>
     <div class="mat" id="mat"></div>
     <section class="ask" id="ask" aria-live="polite"></section>
@@ -72,6 +73,7 @@
   </section>
 </div>
 
+<div class="dlgwrap" id="dlgwrap" hidden><section class="ask dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgQ" tabindex="-1"></section></div>
 <button type="button" class="sidelaunch" id="sideOpen" aria-controls="side" aria-expanded="false" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3 3"/></svg>Add to hand</button>
 <div class="menu" id="menu" role="menu" hidden></div>
 <div class="pop" id="pop" role="dialog" hidden></div>

@@ -392,14 +392,40 @@ function tileGrid(tiles: Tile[], filterId: string, filter: string, total: number
   };
 }
 
+/** Engine questions open in a modal over the field (the rest of the page goes inert); `null` closes it. */
+let dlgFor: Prompt | null = null, dlgBack: HTMLElement | null = null;
+const dlgFocusables = () => [...$("dlg").querySelectorAll<HTMLElement>("button:not(:disabled),input")];
+const dlgKey = (b: HTMLElement) => b.id || [b.dataset.pick, b.dataset.answer, b.dataset.fx, b.dataset.auto, b.dataset.undo].join("|");
+function setDlg(p: Prompt | null, html = "") {
+  const wrap = $("dlgwrap"), dlg = $("dlg"), app = document.querySelector(".app") as HTMLElement;
+  if (!p) {
+    if (wrap.hidden) return;
+    wrap.hidden = true; dlg.innerHTML = ""; app.inert = false; dlgFor = null;
+    if (dlgBack?.isConnected) dlgBack.focus();
+    dlgBack = null; return;
+  }
+  if (wrap.hidden) dlgBack = document.activeElement as HTMLElement | null;
+  const fresh = dlgFor !== p, was = $("dlg").contains(document.activeElement) ? dlgKey(document.activeElement as HTMLElement) : null;
+  dlg.innerHTML = html; wrap.hidden = false; app.inert = true; dlgFor = p;
+  dlg.querySelector(".q b")?.setAttribute("id", "dlgQ");
+  dlg.classList.toggle("wide", !!dlg.querySelector(".cgrid, .acts"));
+  // a new question: its first answer (not "Back to the latest step" / "Undo"); a redraw of the same one keeps your place
+  const fs = dlgFocusables();
+  ((!fresh && was != null && fs.find((b) => dlgKey(b) === was)) || fs.find((b) => !b.matches("#latest,[data-undo]")) || dlg).focus();
+}
+
 function renderAsk() {
   const p: Prompt | null = st.prompt, el = $("ask");
   const err = lastError ? `<p class="err">${esc(lastError)}</p>` : "";
   const chainCards = st.board.chain ?? [];
   const chain = chainCards.length ? `<div class="chain">Chain: ${chainCards.map((c: any, i: number) => `<span class="${c.controller ? "opp" : ""}">${i + 1}. ${esc(nm(c.code))}</span>`).join("")}</div>` : "";
-  el.className = "ask" + (p && p.kind !== "SELECT_IDLECMD" ? (p.opponent ? " opp-q" : " need") : "");
   const viewing = viewAt != null ? `<div class="row" style="margin-bottom:8px"><p class="q"><b>You're looking at step ${groupOf(groups(fullSteps), viewAt)}.</b><small>Act here to try something else: the steps after it are dropped (save the combo first to keep them).</small></p><button type="button" class="btn" id="latest">Back to the latest step</button></div>` : "";
-  if (!p) { el.innerHTML = viewing + `<div class="row"><p class="q"><b>${st.ended ? "Your turn is over." : "No question."}</b><small>${st.ended ? "This is your end board. Save it as a combo, or click a step below to try another line." : ""}</small></p></div>${err}`; return; }
+  // the docked strip: what's left when no dialog is open (step being looked at, errors, Extra Deck effects, zone choice)
+  const dock = (html: string, cls = "") => { el.className = "ask" + cls; el.innerHTML = html; el.hidden = !html; el.classList.toggle("big", !!el.querySelector(".cgrid, .acts")); };
+  const turnBtn = (t: string, action: string, label: string) => `<button type="button" class="btn" data-answer='{"t":"${t}","action":"${action}"}'>${label}</button>`;
+  $("turn").innerHTML = p?.kind === "SELECT_IDLECMD" ? (p.msg.to_bp ? turnBtn("idle", "bp", "Battle Phase") : "") + (p.msg.to_ep ? turnBtn("idle", "ep", "End the turn") : "")
+    : p?.kind === "SELECT_BATTLECMD" ? turnBtn("battle", "m2", "Main Phase 2") + turnBtn("battle", "ep", "End the turn") : "";
+  if (!p) { setDlg(null); dock(viewing + `<div class="row"><p class="q"><b>${st.ended ? "Your turn is over." : "No question."}</b><small>${st.ended ? "This is your end board. Save it as a combo, or click a step below to try another line." : ""}</small></p></div>${err}`); return; }
   const who = p.opponent ? `<div class="who opp">Your opponent's choice (you answer for them)</div>` : "";
   const src = p.source ? img(p.source, 34, 50) : "";
   const auto = `<button type="button" class="linkish" data-auto="1">Let the engine choose</button>`;
@@ -407,15 +433,7 @@ function renderAsk() {
   const bar = (q: string, sub: string, buttons: string, lead = src) => `<div class="row">${lead}<p class="q"><b>${q}</b>${sub ? `<small>${sub}</small>` : ""}</p>${buttons}</div>`;
   let html = "";
   switch (p.kind) {
-    case "SELECT_IDLECMD": {
-      const n = new Set(offers().map((o) => key(o.card))).size;
-      html = bar("Your move", n ? `${n} card(s) can act: they have a gold edge. Right-click one for its actions.` : "No card can act right now.",
-        `${m.to_bp ? `<button type="button" class="btn" data-answer='{"t":"idle","action":"bp"}'>Battle Phase</button>` : ""}${m.to_ep ? `<button type="button" class="btn" data-answer='{"t":"idle","action":"ep"}'>End the turn</button>` : ""}`, "");
-      break;
-    }
-    case "SELECT_BATTLECMD":
-      html = bar("Battle Phase", "You go first, so there are no attacks.", `<button type="button" class="btn" data-answer='{"t":"battle","action":"m2"}'>Main Phase 2</button><button type="button" class="btn" data-answer='{"t":"battle","action":"ep"}'>End the turn</button>`, "");
-      break;
+    case "SELECT_IDLECMD": case "SELECT_BATTLECMD": break; // the turn buttons in the field's corner
     case "SELECT_CHAIN":
       html = bar(m.forced ? "Activate a mandatory effect" : "Respond?", m.forced ? "One of these must be activated." : "You can chain one of these, or not.", m.forced ? "" : `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Don't respond</button>`, "")
         + `<ul class="cgrid">${m.selects.map((c: any, i: number) => tile({ code: c.code, attr: `data-answer='{"t":"index","index":${i}}'`, where: zoneName(c), detail: desc(c.description) || "Activate" })).join("")}</ul>`;
@@ -430,7 +448,7 @@ function renderAsk() {
       break;
     case "SELECT_CARD": case "SELECT_TRIBUTE": case "SELECT_SUM": {
       const cands = m.selects, must = p.kind === "SELECT_SUM" ? m.selects_must : [];
-      const filt = (el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "";
+      const filt = (document.getElementById("cf") as HTMLInputElement | null)?.value ?? "";
       const seen = new Set<number>(); // Deck copies are interchangeable: show each once
       const tiles: Tile[] = cands.map((c: any, i: number) => ({ c, i })).filter(({ c, i }: any) => {
         if (c.location !== 1) return true;
@@ -450,7 +468,7 @@ function renderAsk() {
       // the engine takes these one card at a time, and what it offers next depends on the cards already chosen (a Synchro
       // offers the non-Tuners once its Tuner is in): each click is sent at once, chosen cards stay marked, Confirm finishes
       const done = m.unselect_cards.length;
-      const filt = (el.querySelector("#cf") as HTMLInputElement | null)?.value ?? "";
+      const filt = (document.getElementById("cf") as HTMLInputElement | null)?.value ?? "";
       const tiles: Tile[] = [
         ...m.unselect_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${m.select_cards.length + i}}' title="Chosen: click to take it back"`, where: zoneName(c), pressed: true, order: done > 1 ? i + 1 : 0 })),
         ...m.select_cards.map((c: any, i: number) => ({ code: c.code, attr: `data-answer='{"t":"index","index":${i}}'`, where: zoneName(c), pressed: false })),
@@ -458,7 +476,7 @@ function renderAsk() {
       const g = tileGrid(tiles, "cf", filt, tiles.length);
       const sub = m.can_finish ? `${done} chosen. Choose more, or Confirm.` : done ? `${done} chosen. Choose the next one.` : `Choose ${m.min === m.max ? m.min : `${m.min} to ${m.max}`}.`;
       html = bar(esc(hintTitle(p.hint) || "Choose card(s)"), sub,
-        `${g.input}${m.can_cancel && !done ? `<button type="button" class="btn" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" data-answer='{"t":"index","index":null}' ${m.can_finish ? "" : "disabled"}>Confirm</button>`) + g.grid;
+        `${g.input}${m.can_cancel && !done ? `<button type="button" class="btn" data-cancel="1" data-answer='{"t":"index","index":null}'>Cancel</button>` : ""}<button type="button" class="btn gold" data-answer='{"t":"index","index":null}' ${m.can_finish ? "" : "disabled"}>Confirm</button>`) + g.grid;
       break;
     }
     case "SELECT_PLACE": case "SELECT_DISFIELD":
@@ -488,8 +506,13 @@ function renderAsk() {
     default:
       html = bar(p.kind, "No panel for this question yet.", auto);
   }
-  el.innerHTML = viewing + who + html + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain + err;
-  el.classList.toggle("big", !!el.querySelector(".cgrid, .acts"));
+  const body = viewing + who + html + (FX_KINDS.has(p.kind) ? fxLine() : "") + chain;
+  // zone choice stays docked under the field, without a backdrop: you answer it by clicking the glowing zones
+  if (html && !show && p.kind !== "SELECT_PLACE" && p.kind !== "SELECT_DISFIELD") {
+    const undoable = viewAt ?? work.log.length;
+    setDlg(p, body + err + (undoable ? `<div class="foot"><button type="button" class="linkish" data-undo="1">Undo the last step (Ctrl+Z)</button></div>` : ""));
+    dock("");
+  } else { setDlg(null); dock(body + err, html ? (p.opponent ? " opp-q" : " need") : ""); }
   if (fxPicking >= 0) mountFxPick();
   const h = document.getElementById("cbAnnounce");
   if (h) combobox(h, "Search a card name", () => true, (c) => answer({ t: "card", code: c }));
@@ -809,7 +832,7 @@ async function pullAndUse(f: Fx, cards: number[]) {
 
 function render() {
   renderTop();
-  if (!st) { $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
+  if (!st) { $("ask").hidden = false; $("ask").innerHTML = lastError ? `<p class="err">${esc(lastError)}</p>` : `<p class="muted">Loading the engine…</p>`; return; }
   if (!document.body.classList.contains("busy")) scheduleFx();
   computeTargets();
   renderOpp(); renderLocks(); renderMat(); renderHand(); renderAsk(); renderSteps(); renderSide(); renderPile();
@@ -1036,6 +1059,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.answer) { closeMenu(); await answer(JSON.parse(b.dataset.answer)); return; }
   if (b.id === "pileClose") { closePile(); return; }
   if (b.dataset.pileact) { const os = offersIn(pileLoc!).filter((o) => key(o.card) === b.dataset.pileact); const r = b.getBoundingClientRect(); openMenu(`<div class="grp">${esc(nm(os[0].card.code))}</div>${menuItems(os)}`, r.right + 6, r.top, b); return; }
+  if (b.dataset.undo) { await undo(); return; }
   if (b.dataset.auto) { await answer({ t: "auto" }); return; }
   if (b.dataset.target) { const z = targets.get(b.dataset.target); if (z) await answer({ t: "places", places: [z] }); return; }
   if (b.dataset.card || b.dataset.pile) { const r = b.getBoundingClientRect(); cardMenu(b, r.right + 6, r.top); return; }
@@ -1119,6 +1143,11 @@ document.addEventListener("keydown", (e) => {
     else if (e.key === " " && !(e.target as HTMLElement).closest?.("button")) showPlay(!show.playing); // on a button, Space presses it
     else return;
     e.preventDefault(); return;
+  }
+  if (!$("dlgwrap").hidden) { // the question dialog keeps focus: Tab cycles inside it, Esc cancels where the question can be cancelled
+    const fs = dlgFocusables(), i = fs.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Tab" && fs.length) { e.preventDefault(); fs[(i + (e.shiftKey ? -1 : 1) + fs.length) % fs.length].focus(); return; }
+    if (e.key === "Escape") { ($("dlg").querySelector("[data-cancel]") as HTMLButtonElement | null)?.click(); return; }
   }
   if (e.key === "Escape") { if ((e.target as HTMLElement).closest?.(".side") && menu.hidden && pop.hidden) { setSide(false); return; } if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
