@@ -22,6 +22,7 @@
     <span class="status" id="status" role="status"></span>
     <button type="button" class="btn" id="undo" title="Ctrl+Z"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4 2 7l3 3M2 7h8a4 4 0 0 1 0 8H8"/></svg>Undo</button>
     <button type="button" class="btn" id="restart">Restart turn</button>
+    <button type="button" class="btn" id="showBtn" title="Play the combo from the start, without the editing tools"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>Show</button>
     <button type="button" class="btn" id="combosBtn" aria-haspopup="dialog">My combos</button>
     <button type="button" class="btn gold" id="saveBtn" aria-haspopup="dialog">Save as combo</button>
   </header>
@@ -56,6 +57,18 @@
   <section class="hist" aria-label="Steps">
     <div class="meta"><b>Steps</b><span id="stepInfo"></span><span class="stepnav"><button type="button" class="iconbtn" id="stepPrev" aria-label="Previous step" title="Previous step (←)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button><button type="button" class="iconbtn" id="stepNext" aria-label="Next step" title="Next step (→)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button></span></div>
     <ol class="steps" id="steps"></ol>
+  </section>
+
+  <section class="showbar" id="showbar" aria-label="Show the combo" hidden>
+    <div class="prog" aria-hidden="true"><i id="showProg"></i></div>
+    <div class="cap" id="showCap" aria-live="polite"></div>
+    <div class="ctl">
+      <button type="button" class="iconbtn" id="showPrev" aria-label="Previous step" title="Previous step (←)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
+      <button type="button" class="iconbtn play" id="showPlay" aria-label="Pause" title="Play / pause (Space)"></button>
+      <button type="button" class="iconbtn" id="showNext" aria-label="Next step" title="Next step (→)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+      <div class="seg" role="group" aria-label="Speed"><button type="button" data-speed="0.5" aria-pressed="false">0.5×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="2" aria-pressed="false">2×</button></div>
+      <button type="button" class="btn" id="showExit" title="Back to the editor (Esc)">Exit</button>
+    </div>
   </section>
 </div>
 
