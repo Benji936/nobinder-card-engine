@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pile viewer D: fan + tray</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="pile.css">
+<style>
+  .main { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; padding: 18px 20px 8px; }
+  .hero { width: 210px; display: flex; flex-direction: column; gap: 10px; }
+  .hero img { width: 210px; height: 306px; border-radius: 8px; box-shadow: 0 14px 34px rgba(0, 0, 0, .55); background: var(--panel-2); }
+  .info { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .info h2 { margin: 0; font: 700 26px/1.1 "Barlow Semi Condensed", Barlow; }
+  .info .m { margin: 0; color: var(--ink-2); }
+  .info .pos { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .info .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .info .status { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .info .status.ok { color: var(--gold); }
+  .jump { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+  .jump button { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--ink-2); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .jump button:hover { color: var(--ink); border-color: var(--line-2); }
+  .jump button.hot { border-color: rgba(227, 180, 80, .55); color: var(--gold); }
+  .jump button span { color: var(--ink-3); }
+  /* chosen tray */
+  .tray { display: flex; gap: 10px; align-items: flex-end; }
+  .tray .slot { width: 70px; height: 102px; border-radius: 4px; border: 1.5px dashed var(--line-2); display: grid; place-items: center; color: var(--ink-3); font: 600 13px Barlow; }
+  .tray button { position: relative; padding: 0; border: 0; background: none; }
+  .tray button img { width: 70px; height: 102px; border-radius: 4px; box-shadow: 0 0 0 2px var(--gold); }
+  .tray button::after { content: "✕"; position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line-2); font-size: 11px; line-height: 18px; color: var(--ink-2); }
+
+  /* the fan */
+  .fanwrap { flex: none; position: relative; border-top: 1px solid var(--line); background: linear-gradient(180deg, var(--zone), var(--panel)); }
+  .fan { list-style: none; margin: 0; padding: 40px 28px 16px 28px; display: flex; overflow-x: auto; overflow-y: hidden; scroll-behavior: smooth; }
+  .fan li { flex: none; width: 34px; position: relative; transition: width .14s ease; }
+  .fan li:last-child { width: 72px; }
+  .fan li.cur { width: 78px; z-index: 2; }
+  .fan li.gap { width: 16px; }
+  .fan li.lbl { width: 0; }
+  .fan li.lbl span { position: absolute; left: 0; top: -34px; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+  .fan li.lbl.hot span { color: var(--gold); }
+  .fc { display: block; position: relative; padding: 0; border: 0; background: none; width: 72px; transition: transform .14s ease; transform-origin: 50% 100%; }
+  .fc img { width: 72px; height: 105px; border-radius: 4px; box-shadow: -3px 0 8px rgba(0, 0, 0, .55); }
+  .cur .fc { transform: translateY(-14px); }
+  .cur .fc img { box-shadow: 0 0 0 2px var(--ink), 0 10px 18px rgba(0,0,0,.6); }
+  .fc:focus-visible { outline: none; }
+  .fc:focus-visible img { box-shadow: 0 0 0 2px var(--gold), 0 10px 18px rgba(0,0,0,.6); }
+  .fc .act { top: 2px; right: auto; left: 2px; }
+  .fc.no img { filter: grayscale(.9) brightness(.42); }
+  .fc[aria-pressed="true"] { transform: translateY(-22px); }
+  .fc[aria-pressed="true"] img { box-shadow: 0 0 0 3px var(--gold), 0 10px 18px rgba(0,0,0,.6); }
+  .fc .x { position: absolute; left: 2px; bottom: 2px; font: 700 11px/16px Barlow; padding: 0 4px; border-radius: 3px; background: rgba(6, 12, 10, .88); }
+  .hint { margin-left: auto; font-size: 12px; color: var(--ink-3); display: flex; gap: 6px; align-items: center; }
+  .also-tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); }
+  .empty { padding: 40px; color: var(--ink-3); }
+  @media (max-width: 640px) {
+    .main { grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 12px 14px 6px; overflow: auto; align-content: start; }
+    .hero { width: 120px; }
+    .hero img { width: 120px; height: 175px; }
+    .info { gap: 8px; }
+    .info .m { font-size: 13px; }
+    .jump { grid-column: 1 / -1; }
+    .hero .tray { display: none; }
+    .info h2 { font-size: 18px; }
+    .jump { margin-top: 4px; }
+    .fan { padding: 26px 14px 12px; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <section class="dlg" role="dialog" aria-modal="true" aria-labelledby="ttl">
+    <header>
+      <h1 id="ttl"></h1>
+      <span class="h-sp" style="flex:1"></span>
+      <div class="seg" role="tablist" aria-label="Pile" id="tabs"></div>
+      <label class="find"><span class="sr">Jump to a card</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg><input id="q" type="search" placeholder="Jump to…" autocomplete="off"><kbd>/</kbd></label>
+      <button class="iconbtn" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
+    </header>
+    <div class="main">
+      <div class="hero" id="hero"></div>
+      <div class="info" id="info" aria-live="polite"></div>
+    </div>
+    <div class="fanwrap"><ul class="fan" id="fan" aria-label="Cards"></ul></div>
+    <footer class="pickbar" id="pick" hidden></footer>
+  </section>
+</div>
+<script type="module">
+import { PILES, PICK, card, esc, img, big, lvl, meta, kindLabel, KIND_ORDER, groupBy, reviewBar } from "./pile.js";
+const S = { pile: "extra", q: "", cur: 0, mode: new URLSearchParams(location.search).get("mode") ?? "browse", picked: [] };
+const $ = (id) => document.getElementById(id);
+const setMode = reviewBar("d-fan.html", S.mode, (m) => { S.mode = m; S.picked = []; if (m === "pick") S.pile = PICK.pile; S.cur = 0; setMode(m); draw(); });
+const pick = () => S.mode === "pick";
+const okPick = (id) => !pick() || PICK.ok(card(id));
+let seq = []; // [{id, n, also, group}] in fan order
+
+function build() {
+  const p = PILES[S.pile];
+  const sortLv = (a, b) => KIND_ORDER.indexOf(card(a).k) - KIND_ORDER.indexOf(card(b).k) || (card(a).lv ?? 0) - (card(b).lv ?? 0) || card(a).n.localeCompare(card(b).n);
+  const out = [];
+  const push = (g, ids, also = false, hot = false) => ids.forEach((id, i) => out.push({ id, n: 1, also, group: g, hot, first: i === 0 }));
+  if (S.pile === "extra" && !pick()) {
+    push("Summonable now", p.cards.filter((id) => p.acts[id]).sort(sortLv), false, true);
+    push("Not in your Extra Deck, summonable", [...p.also].sort(sortLv), true);
+    for (const [k, ids] of groupBy(p.cards.filter((id) => !p.acts[id]).sort(sortLv), (c) => c.k, KIND_ORDER)) push(k, ids);
+  } else if (S.pile === "deck") {
+    const m = new Map(); for (const id of [...p.cards].sort(sortLv)) m.set(id, (m.get(id) ?? 0) + 1);
+    for (const [k, ids] of groupBy([...m.keys()], (c) => c.k, KIND_ORDER)) ids.forEach((id, i) => out.push({ id, n: m.get(id), group: k + (k === "Monster" ? "s" : "s"), first: i === 0 }));
+  } else {
+    // GY / banished keep their order: newest at the left, so the fan reads as a timeline
+    p.cards.forEach((id, i) => out.push({ id, n: 1, group: i === 0 ? "Newest" : i === p.cards.length - 1 ? "Oldest" : "", first: i === 0 || i === p.cards.length - 1 }));
+  }
+  return out;
+}
+function draw() {
+  const p = PILES[S.pile];
+  seq = build();
+  S.cur = Math.min(S.cur, seq.length - 1);
+  $("ttl").innerHTML = `${pick() ? "Graveyard" : p.label}<small>${p.cards.length}</small>`;
+  $("tabs").innerHTML = Object.entries(PILES).map(([k, v]) => `<button type="button" role="tab" aria-selected="${k === S.pile}" data-pile="${k}" ${pick() && k !== PICK.pile ? "disabled" : ""}>${v.label}<b>${v.cards.length}</b></button>`).join("");
+  $("fan").innerHTML = seq.map((s, i) => {
+    const c = card(s.id), on = S.picked.indexOf(s.id), no = pick() && !okPick(s.id);
+    const lbl = s.first && s.group ? `<li class="lbl${s.hot ? " hot" : ""}" aria-hidden="true"><span>${esc(s.group)}</span></li>` : "";
+    const gap = s.first && i > 0 && S.pile !== "gy" && S.pile !== "banished" ? `<li class="gap" aria-hidden="true"></li>` : "";
+    return `${gap}${lbl}<li data-i="${i}"${i === S.cur ? ' class="cur"' : ""}><button type="button" class="fc${no ? " no" : ""}" data-i="${i}" tabindex="${i === S.cur ? 0 : -1}" aria-label="${esc(c.n)}${s.n > 1 ? `, ${s.n} copies` : ""}"${pick() ? ` aria-pressed="${on >= 0}"` : ""}>${img(s.id, 72, 105)}${p.acts[s.id] && !pick() ? `<span class="act" aria-hidden="true"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5v9l7-4.5z"/></svg></span>` : ""}${s.n > 1 ? `<span class="x">×${s.n}</span>` : ""}</button></li>`;
+  }).join("");
+  const groups = [...new Map(seq.filter((s) => s.first && s.group).map((s) => [s.group, s])).values()];
+  S.jumps = groups;
+  focusCard(S.cur, false);
+  pickbar();
+}
+function focusCard(i, move = true) {
+  if (i < 0 || i >= seq.length) return;
+  S.cur = i;
+  $("fan").querySelectorAll("li.cur").forEach((x) => x.classList.remove("cur"));
+  const li = $("fan").querySelector(`li[data-i="${i}"]`); li.classList.add("cur");
+  $("fan").querySelectorAll(".fc").forEach((b) => b.tabIndex = -1); const b = li.querySelector(".fc"); b.tabIndex = 0;
+  if (move) { b.focus({ preventScroll: true }); }
+  li.scrollIntoView({ inline: "nearest", block: "nearest" });
+  info();
+}
+function info() {
+  const s = seq[S.cur], c = card(s.id), p = PILES[S.pile], act = p.acts[s.id];
+  const status = pick() ? (okPick(s.id) ? (S.picked.includes(s.id) ? `<p class="status ok">Chosen</p>` : `<p class="status">Can be chosen</p>`) : `<p class="status">Can't be chosen: not a Main Deck monster.</p>`)
+    : S.pile === "extra" ? (act || s.also ? `<p class="status ok">Summonable now with your current field.</p>` : `<p class="status">Not summonable with your current field.</p>`) : "";
+  const btn = pick() ? (okPick(s.id) ? `<button type="button" class="btn${S.picked.includes(s.id) ? "" : " gold"}" data-toggle="${s.id}">${S.picked.includes(s.id) ? "Unselect" : "Choose"} <kbd>Space</kbd></button>` : "")
+    : s.also ? `<button type="button" class="btn gold">Add and summon <kbd>Enter</kbd></button>` : act ? `<button type="button" class="btn gold">${esc(act)} <kbd>Enter</kbd></button>` : "";
+  const posTxt = S.pile === "gy" || S.pile === "banished" ? `${S.cur + 1} of ${seq.length}, ${S.cur === 0 ? "sent last" : S.cur === seq.length - 1 ? "sent first" : `${S.cur} sent after it`}` : `${S.cur + 1} of ${seq.length}`;
+  $("hero").innerHTML = `<img src="${big(s.id)}" alt="" width="210" height="306">`;
+  $("info").innerHTML = `<div><p class="pos">${posTxt}</p><h2>${esc(c.n)}</h2></div>
+    <p class="m">${esc(meta(c))}${s.n > 1 ? `. ${s.n} copies.` : ""}</p>
+    <div><span class="kind" data-k="${c.k}">${kindLabel(c)}</span> ${s.also ? `<span class="also-tag">Not in your Extra Deck</span>` : ""}</div>
+    ${status}<div class="acts">${btn}</div>
+    ${pick() ? `<div class="tray" aria-label="Chosen">${Array.from({ length: PICK.need }, (_, i) => S.picked[i] ? `<button type="button" data-toggle="${S.picked[i]}" aria-label="Unselect ${esc(card(S.picked[i]).n)}">${img(S.picked[i], 70, 102)}</button>` : `<span class="slot">${i + 1}</span>`).join("")}</div>`
+      : `<div class="jump">${S.jumps.map((g) => `<button type="button" data-jump="${seq.indexOf(g)}" class="${g.hot ? "hot" : ""}">${esc(g.group)}<span>${seq.filter((x) => x.group === g.group).length || ""}</span></button>`).join("")}<span class="hint"><kbd>←</kbd><kbd>→</kbd> riffle, <kbd>/</kbd> jump</span></div>`}`;
+}
+function pickbar() {
+  const pb = $("pick"); pb.hidden = !pick(); if (!pick()) return;
+  pb.innerHTML = `<div class="q">${img(PICK.source, 30, 44)}<div><b>${PICK.title}</b><span>Snake-Eyes Diabellstar's cost</span></div></div>
+    <span class="count">${S.picked.length} / ${PICK.need}</span><button type="button" class="btn gold" ${S.picked.length === PICK.need ? "" : "disabled"}>Confirm</button>`;
+}
+function toggle(id) {
+  if (!pick() || !okPick(id)) return;
+  const i = S.picked.indexOf(id);
+  if (i >= 0) S.picked.splice(i, 1); else if (S.picked.length < PICK.need) S.picked.push(id); else return;
+  $("fan").querySelectorAll(".fc").forEach((b) => b.setAttribute("aria-pressed", String(S.picked.includes(seq[+b.dataset.i].id))));
+  info(); pickbar();
+}
+// riffle: moving the pointer across the fan moves the big card
+$("fan").addEventListener("mouseover", (e) => { const b = e.target.closest(".fc"); if (b && +b.dataset.i !== S.cur) focusCard(+b.dataset.i, false); });
+$("fan").addEventListener("keydown", (e) => {
+  const d = { ArrowRight: 1, ArrowLeft: -1, Home: -1e3, End: 1e3, PageDown: 8, PageUp: -8 }[e.key];
+  if (d != null) { e.preventDefault(); focusCard(Math.max(0, Math.min(seq.length - 1, S.cur + d))); }
+  if (e.key === " ") { e.preventDefault(); toggle(seq[S.cur].id); }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".fc"), pl = e.target.closest("[data-pile]"), j = e.target.closest("[data-jump]"), tg = e.target.closest("[data-toggle]");
+  if (b) { focusCard(+b.dataset.i); toggle(seq[+b.dataset.i].id); }
+  if (pl) { S.pile = pl.dataset.pile; S.cur = 0; draw(); }
+  if (j) focusCard(+j.dataset.jump);
+  if (tg) toggle(+tg.dataset.toggle);
+});
+$("q").addEventListener("input", (e) => { const q = e.target.value.trim().toLowerCase(); const i = seq.findIndex((s) => card(s.id).n.toLowerCase().includes(q)); if (q && i >= 0) focusCard(i, false); });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); focusCard(S.cur); } });
+document.addEventListener("keydown", (e) => { if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").select(); $("q").focus(); } });
+if (pick()) S.pile = PICK.pile;
+draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+/* Shared shell for the pile viewer mockups. Tokens copied from src/sim/sim.css so these sit in the sim's world. */
+:root {
+  --bg: #0b1511; --felt: #10241b; --felt-2: #143026; --zone: #0d1d16; --line: #24483a; --line-2: #31604d;
+  --ink: #e9f1ec; --ink-2: #a8bdb2; --ink-3: #85a092;
+  --gold: #e3b450; --gold-ink: #1c1405; --gold-soft: rgba(227, 180, 80, .16);
+  --panel: #0f1c17; --panel-2: #142520; --pop: #13241d;
+  --r-s: 4px; --r-m: 8px;
+  /* card-type marks: always paired with a text label, never color alone */
+  --k-monster: #d08a3c; --k-spell: #3aa58f; --k-trap: #c0559a;
+  --k-fusion: #9a78d8; --k-synchro: #dfe4ea; --k-xyz: #8a8f9a; --k-link: #4b8fe0;
+  color-scheme: dark; accent-color: var(--gold);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 Barlow, system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+img { display: block; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--ink-3); }
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+
+/* review strip (not part of the design) */
+.review { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 16px; background: #060c0a; border-bottom: 1px dashed var(--line-2); font-size: 13px; }
+.review a { color: var(--ink-3); text-decoration: none; }
+.review a:hover { color: var(--ink); }
+.review a[aria-current] { color: var(--gold); font-weight: 600; }
+.review .home { color: var(--ink-2); }
+.review .sp { flex: 1; }
+
+/* the table behind the dialog, so it reads as a dialog over the sim */
+body:has(.stage) { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(ellipse at 50% 40%, var(--felt-2), var(--bg) 75%); }
+.stage::before { content: ""; position: absolute; inset: 0; background: rgba(3, 8, 6, .55); }
+
+.dlg { position: relative; z-index: 1; width: min(1080px, 100%); height: min(720px, 100%); display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, .55); overflow: hidden; }
+.dlg > header { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+.dlg h1 { margin: 0; font: 700 19px/1.1 "Barlow Semi Condensed", Barlow, sans-serif; white-space: nowrap; }
+.dlg h1 small { margin-left: 6px; font: 500 14px Barlow; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* pile switcher: switch piles without closing */
+.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--zone); }
+.seg button { border: 0; background: none; height: 30px; padding: 0 12px; border-radius: 999px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--felt-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.seg button b { font-weight: 500; color: var(--ink-3); margin-left: 5px; }
+.review .seg button { height: 24px; font-size: 12px; }
+
+.find { position: relative; flex: 0 1 220px; min-width: 120px; }
+.find input { width: 100%; height: 34px; padding: 0 10px 0 32px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--zone); }
+.find input:focus { border-color: var(--gold); outline: none; }
+.find svg { position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; color: var(--ink-3); pointer-events: none; }
+.find kbd { position: absolute; right: 8px; top: 8px; }
+kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; color: var(--ink-2); background: var(--panel-2); }
+
+.btn { flex: none; height: 34px; padding: 0 14px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--line-2); background: #19302a; }
+.btn.gold { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); font-weight: 600; }
+.btn.gold:disabled { background: var(--panel-2); color: var(--ink-3); border-color: var(--line); }
+.iconbtn { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-m); border: 1px solid transparent; background: none; color: var(--ink-2); }
+.iconbtn:hover { border-color: var(--line); color: var(--ink); }
+.iconbtn svg { width: 16px; height: 16px; }
+
+/* type mark: a colored bar + text */
+.kind { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-size: 12px; }
+.kind::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--k); flex: none; }
+[data-k="Monster"] { --k: var(--k-monster); } [data-k="Spell"] { --k: var(--k-spell); } [data-k="Trap"] { --k: var(--k-trap); }
+[data-k="Fusion"] { --k: var(--k-fusion); } [data-k="Synchro"] { --k: var(--k-synchro); } [data-k="Xyz"] { --k: var(--k-xyz); } [data-k="Link"] { --k: var(--k-link); }
+
+/* "you can act on this now" mark, same everywhere */
+.act { position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--panel); }
+.act svg { width: 11px; height: 11px; }
+
+/* pick footer */
+.pickbar { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.pickbar .q { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.pickbar .q img { width: 30px; height: 44px; border-radius: 2px; }
+.pickbar .q b { display: block; font-weight: 600; }
+.pickbar .q span { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.count { font: 700 15px Barlow; font-variant-numeric: tabular-nums; color: var(--gold); }
+
+@media (max-width: 640px) {
+  .stage { padding: 0; place-items: stretch; }
+  .dlg { height: 100%; border-radius: 0; border: 0; }
+  /* header: title + close, then the pile tabs, then filter */
+  .dlg > header { flex-wrap: wrap; row-gap: 8px; padding: 10px 10px 10px 14px; }
+  .dlg > header .iconbtn { order: 2; margin-left: auto; width: 44px; height: 44px; }
+  .dlg > header .seg { order: 5; width: 100%; }
+  .dlg > header .seg button { flex: 1; padding: 0 4px; height: 36px; }
+  .dlg > header .seg button b { margin-left: 3px; }
+  .find { order: 6; flex: 1 1 0; }
+  .find input { height: 40px; }
+  .find kbd { display: none; }
+  .dlg > header select { order: 7; height: 40px; }
+  .dlg > header .h-sp { display: none; }
+  .pickbar { padding: 10px; gap: 8px; }
+  .pickbar .q img { display: none; }
+  .pickbar .q b { font-size: 14px; line-height: 1.25; }
+  .pickbar .q span { display: none; }
+  .pickbar .btn { height: 44px; }
+  .btn kbd { display: none; }
+  .review { font-size: 12px; gap: 2px 10px; padding: 6px 10px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

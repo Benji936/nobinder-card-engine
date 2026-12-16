@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pile viewer C: ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="pile.css">
+<style>
+  .types { flex: none; display: flex; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .types button { flex: none; height: 28px; padding: 0 10px; border-radius: var(--r-s); border: 1px solid transparent; background: none; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .types button:hover { color: var(--ink); background: var(--panel-2); }
+  .types button[aria-pressed="true"] { color: var(--ink); border-color: var(--line-2); background: var(--felt-2); }
+  .types button span { color: var(--ink-3); margin-left: 4px; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  thead th { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--ink-3); font-size: 12px; padding: 0; white-space: nowrap; }
+  thead th button { width: 100%; height: 32px; padding: 0 8px; border: 0; background: none; color: inherit; text-align: inherit; display: flex; align-items: center; gap: 4px; justify-content: inherit; }
+  thead th button:hover { color: var(--ink); }
+  thead th[aria-sort] button { color: var(--ink); }
+  thead th[aria-sort="ascending"] button::after { content: "▲"; font-size: 9px; color: var(--gold); }
+  thead th[aria-sort="descending"] button::after { content: "▼"; font-size: 9px; color: var(--gold); }
+  th.num, td.num { text-align: right; justify-content: flex-end; }
+  tbody tr { border-bottom: 1px solid rgba(36, 72, 58, .55); }
+  tbody tr.r:hover, tbody tr.r.cur { background: #13271f; }
+  tbody tr.r:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+  tbody tr.r.cur { box-shadow: inset 3px 0 0 var(--ink-2); }
+  tbody tr.g td { position: sticky; top: 32px; z-index: 1; padding: 10px 16px 4px; background: var(--panel); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  tbody tr.g.hot td { color: var(--gold); }
+  tbody tr.g td span { color: var(--ink-3); font-weight: 400; margin-left: 6px; }
+  td { padding: 3px 8px; height: 46px; vertical-align: middle; }
+  td:first-child, th:first-child { padding-left: 16px; }
+  td.th { width: 46px; padding-right: 0; }
+  td.th img { width: 28px; height: 41px; border-radius: 2px; }
+  td.nm { font-weight: 600; max-width: 0; width: 38%; }
+  td.nm div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.nm small { display: none; }
+  td.lv { white-space: nowrap; }
+  td.at { color: var(--ink-2); white-space: nowrap; font-size: 13px; }
+  td.ac { text-align: right; white-space: nowrap; padding-right: 16px; }
+  td.ac .btn { height: 30px; padding: 0 10px; font-size: 13px; }
+  td.ac .no { color: var(--ink-3); font-size: 12px; }
+  td.ck { width: 40px; }
+  input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
+  tr.dim td:not(.ck) { opacity: .42; }
+  tr.on { background: var(--gold-soft) !important; }
+  .x { color: var(--ink-3); font-weight: 500; margin-left: 4px; }
+  /* hover peek: the big card follows the row you're on */
+  .peek { position: fixed; z-index: 20; width: 200px; pointer-events: none; border-radius: 8px; box-shadow: 0 16px 40px rgba(0,0,0,.6); opacity: 0; transition: opacity .1s; }
+  .peek.on { opacity: 1; }
+  .empty { padding: 32px 16px; color: var(--ink-3); text-align: center; }
+  @media (max-width: 640px) {
+    .types { padding: 6px 10px; }
+    thead .hide-s, td.hide-s { display: none; }
+    td.nm { width: 100%; }
+    td.nm div { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+    td.ac .btn { padding: 0 8px; }
+    td.nm small { display: block; font-weight: 400; color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    td:first-child, th:first-child { padding-left: 10px; }
+    td.ac { padding-right: 10px; }
+    td { height: 54px; }
+    td.th img { width: 32px; height: 47px; }
+    .peek { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <section class="dlg" role="dialog" aria-modal="true" aria-labelledby="ttl">
+    <header>
+      <h1 id="ttl"></h1>
+      <span class="h-sp" style="flex:1"></span>
+      <div class="seg" role="tablist" aria-label="Pile" id="tabs"></div>
+      <label class="find"><span class="sr">Filter by name or text</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg><input id="q" type="search" placeholder="Name, type, Fiend, 2500…" autocomplete="off"><kbd>/</kbd></label>
+      <button class="iconbtn" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
+    </header>
+    <div class="types" id="types" role="group" aria-label="Show"></div>
+    <div class="scroll" id="list"></div>
+    <footer class="pickbar" id="pick" hidden></footer>
+  </section>
+</div>
+<img class="peek" id="peek" src="https://images.ygoprodeck.com/images/cards/58071334.jpg" alt="" width="200" height="292">
+<script type="module">
+import { PILES, PICK, card, esc, img, big, lvl, meta, kindLabel, KIND_ORDER, reviewBar } from "./pile.js";
+const S = { pile: "extra", q: "", type: "all", sort: null, dir: 1, cur: null, mode: new URLSearchParams(location.search).get("mode") ?? "browse", picked: [] };
+const $ = (id) => document.getElementById(id);
+const setMode = reviewBar("c-ledger.html", S.mode, (m) => { S.mode = m; S.picked = []; if (m === "pick") S.pile = PICK.pile; setMode(m); draw(); });
+const pick = () => S.mode === "pick";
+const okPick = (id) => !pick() || PICK.ok(card(id));
+const COLS = [["n", "Name"], ["k", "Type", "hide-s"], ["lv", "Lv / Rank / Link", "hide-s"], ["atk", "ATK", "num hide-s"], ["def", "DEF", "num hide-s"], ["at", "Attribute", "hide-s"]];
+const val = (c, k) => k === "n" ? c.n : k === "k" ? KIND_ORDER.indexOf(c.k) : k === "lv" ? (c.lv ?? -1) + (c.k === "Link" ? 200 : c.k === "Xyz" ? 100 : 0) : k === "atk" ? c.atk ?? -1 : k === "def" ? c.def ?? -1 : k === "at" ? (c.attr ?? "~") + c.race : 0;
+// one box filters on name, type, race, attribute or a stat, so "fiend", "link-2" or "2500" all work
+const hay = (c) => `${c.n} ${c.k} ${c.race ?? ""} ${c.attr ?? ""} ${lvl(c)} ${c.atk ?? ""} ${c.def ?? ""}`.toLowerCase();
+
+function rowHtml(id, n = 1, also = false) {
+  const c = card(id), p = PILES[S.pile], on = S.picked.includes(id), no = pick() && !okPick(id);
+  const act = pick() ? "" : also ? `<button type="button" class="btn gold" tabindex="-1">Add and summon</button>` : p.acts[id] ? `<button type="button" class="btn gold" tabindex="-1">${esc(p.acts[id])}</button>` : S.pile === "extra" ? `<span class="no">Not now</span>` : "";
+  return `<tr class="r${on ? " on" : ""}${no ? " dim" : ""}${S.cur === id ? " cur" : ""}" data-id="${id}" tabindex="-1" aria-label="${esc(c.n)}"${pick() ? ` aria-selected="${on}"` : ""}>
+    ${pick() ? `<td class="ck"><input type="checkbox" tabindex="-1" ${on ? "checked" : ""} ${no ? "disabled" : ""} aria-label="Choose ${esc(c.n)}"></td>` : ""}
+    <td class="th">${img(id, 28, 41)}</td>
+    <td class="nm"><div>${esc(c.n)}${n > 1 ? `<span class="x">×${n}</span>` : ""}</div><small>${esc(meta(c))}</small></td>
+    <td class="hide-s"><span class="kind" data-k="${c.k}">${kindLabel(c)}</span></td>
+    <td class="lv hide-s">${lvl(c)}</td><td class="num hide-s">${c.atk ?? ""}</td><td class="num hide-s">${c.def ?? (c.k === "Link" ? "–" : "")}</td>
+    <td class="at hide-s">${c.attr ? `${c.attr} ${c.race}` : ""}</td>${pick() ? "" : `<td class="ac">${act}</td>`}</tr>`;
+}
+function draw() {
+  const p = PILES[S.pile];
+  $("ttl").innerHTML = `${pick() ? "Graveyard" : p.label}<small>${p.cards.length}</small>`;
+  $("tabs").innerHTML = Object.entries(PILES).map(([k, v]) => `<button type="button" role="tab" aria-selected="${k === S.pile}" data-pile="${k}" ${pick() && k !== PICK.pile ? "disabled" : ""}>${v.label}<b>${v.cards.length}</b></button>`).join("");
+  const kinds = [...new Set(p.cards.map((id) => card(id).k))].sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
+  if (S.type !== "all" && !kinds.includes(S.type)) S.type = "all";
+  $("types").innerHTML = [["all", "All", p.cards.length], ...kinds.map((k) => [k, kindLabel({ k }) + (k === "Spell" || k === "Trap" || k === "Monster" ? "s" : ""), p.cards.filter((id) => card(id).k === k).length])]
+    .map(([v, t, n]) => `<button type="button" data-type="${v}" aria-pressed="${S.type === v}">${t}<span>${n}</span></button>`).join("");
+  const match = (id) => (!S.q || hay(card(id)).includes(S.q)) && (S.type === "all" || card(id).k === S.type);
+  let list = p.cards.filter(match);
+  if (S.sort) list = [...list].sort((a, b) => { const A = val(card(a), S.sort), B = val(card(b), S.sort); return (A < B ? -1 : A > B ? 1 : 0) * S.dir; });
+  const counted = (ids) => S.pile === "deck" ? [...ids.reduce((m, id) => m.set(id, (m.get(id) ?? 0) + 1), new Map())] : ids.map((id) => [id, 1]);
+  const span = pick() ? 8 : 8;
+  const grp = (t, sub, hot) => `<tr class="g${hot ? " hot" : ""}"><td colspan="${span}">${t}<span>${sub}</span></td></tr>`;
+  let body = "";
+  if (pick()) {
+    body = grp("Can be chosen", `${list.filter(okPick).length}`, true) + list.filter(okPick).map((id) => rowHtml(id)).join("") + grp("Can't be chosen", "not a Main Deck monster") + list.filter((id) => !okPick(id)).map((id) => rowHtml(id)).join("");
+  } else if (S.pile === "extra") {
+    const now = list.filter((id) => p.acts[id]), rest = list.filter((id) => !p.acts[id]), also = p.also.filter(match);
+    body = (now.length ? grp("Summonable now", `${now.length}`, true) + now.map((id) => rowHtml(id)).join("") : "")
+      + (also.length ? grp("Not in your Extra Deck, summonable now", `${also.length}, adds it then summons it`) + also.map((id) => rowHtml(id, 1, true)).join("") : "")
+      + (rest.length ? grp("Not summonable now", `${rest.length}`) + rest.map((id) => rowHtml(id)).join("") : "");
+  } else body = counted(list).map(([id, n]) => rowHtml(id, n)).join("");
+  const sortAttr = (k) => S.sort === k ? ` aria-sort="${S.dir > 0 ? "ascending" : "descending"}"` : "";
+  $("list").innerHTML = body ? `<table><thead><tr>${pick() ? `<th><span class="sr">Choose</span></th>` : ""}<th><span class="sr">Card</span></th>${COLS.map(([k, t, cls = ""]) => `<th class="${cls}"${sortAttr(k)}><button type="button" data-sort="${k}">${t}</button></th>`).join("")}${pick() ? "" : `<th><span class="sr">Action</span></th>`}</tr></thead><tbody>${body}</tbody></table>`
+    : `<p class="empty">Nothing in the ${esc(p.label)} matches “${esc(S.q)}”. Try a type like “fiend” or a stat like “2500”.</p>`;
+  const first = $("list").querySelector("tr.r");
+  if (first) first.tabIndex = 0;
+  pickbar();
+}
+function pickbar() {
+  const pb = $("pick"); pb.hidden = !pick(); if (!pick()) return;
+  pb.innerHTML = `<div class="q">${img(PICK.source, 30, 44)}<div><b>${PICK.title}</b><span>${S.picked.length ? S.picked.map((id) => esc(card(id).n)).join(", ") : "Snake-Eyes Diabellstar's cost. Space checks a row."}</span></div></div>
+    <span class="count">${S.picked.length} / ${PICK.need}</span><button type="button" class="btn gold" ${S.picked.length === PICK.need ? "" : "disabled"}>Confirm</button>`;
+}
+function toggle(id) {
+  if (!pick() || !okPick(id)) return;
+  const i = S.picked.indexOf(id);
+  if (i >= 0) S.picked.splice(i, 1); else if (S.picked.length < PICK.need) S.picked.push(id); else return;
+  const tr = $("list").querySelector(`tr[data-id="${id}"]`), on = S.picked.includes(id);
+  tr.classList.toggle("on", on); tr.setAttribute("aria-selected", on); tr.querySelector("input").checked = on;
+  pickbar();
+}
+document.addEventListener("click", (e) => {
+  const r = e.target.closest("tr.r"), pl = e.target.closest("[data-pile]"), ty = e.target.closest("[data-type]"), so = e.target.closest("[data-sort]");
+  if (r) { r.focus(); if (pick()) { e.preventDefault(); toggle(+r.dataset.id); } }
+  if (pl) { S.pile = pl.dataset.pile; S.sort = null; draw(); }
+  if (ty) { S.type = ty.dataset.type; draw(); }
+  if (so) { const k = so.dataset.sort; if (S.sort === k) S.dir *= -1; else { S.sort = k; S.dir = k === "atk" || k === "def" || k === "lv" ? -1 : 1; } draw(); }
+});
+$("list").addEventListener("keydown", (e) => {
+  const r = e.target.closest("tr.r"); if (!r) return;
+  const rows = [...$("list").querySelectorAll("tr.r")], i = rows.indexOf(r);
+  const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1, PageDown: i + 8, PageUp: i - 8 }[e.key];
+  if (j != null) { e.preventDefault(); const t = rows[Math.max(0, Math.min(rows.length - 1, j))]; r.tabIndex = -1; t.tabIndex = 0; t.focus(); t.scrollIntoView({ block: "nearest" }); }
+  if (e.key === " ") { e.preventDefault(); toggle(+r.dataset.id); }
+});
+// peek: big image beside the row under the pointer or keyboard focus
+const peek = $("peek");
+const showPeek = (tr) => {
+  $("list").querySelectorAll("tr.cur").forEach((x) => x.classList.remove("cur")); tr.classList.add("cur");
+  peek.src = big(tr.dataset.id); const b = tr.getBoundingClientRect(), d = document.querySelector(".dlg").getBoundingClientRect();
+  const left = d.right + 12 + 200 < innerWidth ? d.right + 12 : d.right - 224; peek.style.left = left + "px";
+  peek.style.top = Math.max(8, Math.min(innerHeight - 300, b.top + b.height / 2 - 146)) + "px"; peek.classList.add("on");
+};
+$("list").addEventListener("mouseover", (e) => { const tr = e.target.closest("tr.r"); if (tr) showPeek(tr); });
+$("list").addEventListener("focusin", (e) => { const tr = e.target.closest("tr.r"); if (tr) showPeek(tr); });
+$("list").addEventListener("mouseleave", () => peek.classList.remove("on"));
+$("list").addEventListener("focusout", () => peek.classList.remove("on"));
+$("q").addEventListener("input", (e) => { S.q = e.target.value.trim().toLowerCase(); draw(); });
+document.addEventListener("keydown", (e) => { if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); } });
+if (pick()) S.pile = PICK.pile;
+draw();
+</script>
+</body>
+</html>

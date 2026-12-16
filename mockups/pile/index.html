@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pile viewer: four directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="pile.css">
+<style>
+  main { max-width: 1320px; margin: 0 auto; padding: 36px 24px 64px; }
+  h1 { margin: 0; font: 700 34px/1.05 "Barlow Semi Condensed", Barlow; }
+  .lede { max-width: 72ch; margin: 10px 0 8px; color: var(--ink-2); }
+  .shared { max-width: 72ch; margin: 0 0 28px; color: var(--ink-3); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; }
+  article { display: flex; flex-direction: column; gap: 10px; }
+  .frame { position: relative; display: block; aspect-ratio: 1100 / 780; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .frame iframe { position: absolute; left: 0; top: 0; width: 1100px; height: 780px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .frame:hover { border-color: var(--gold); }
+  h2 { margin: 0; font: 700 21px/1.15 "Barlow Semi Condensed", Barlow; display: flex; align-items: baseline; gap: 10px; }
+  h2 .l { color: var(--gold); }
+  article p { margin: 0; color: var(--ink-2); max-width: 68ch; }
+  .tradeoff { font-size: 14px; color: var(--ink-3); }
+  .links { display: flex; gap: 14px; font-size: 14px; }
+  .links a { color: var(--ink); text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+  .links a:hover { text-decoration-color: var(--gold); }
+  table { margin-top: 40px; border-collapse: collapse; width: 100%; font-size: 14px; }
+  caption { text-align: left; font: 700 19px "Barlow Semi Condensed", Barlow; margin-bottom: 8px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink-3); font-weight: 500; }
+  td:first-child { color: var(--ink-2); white-space: nowrap; }
+  .tablewrap { overflow-x: auto; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } main { padding: 24px 16px 48px; } h1 { font-size: 28px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>GY, Extra Deck, banished and Deck viewer</h1>
+  <p class="lede">Four directions for the shared pile dialog. Each one drops the name under every card, packs cards tighter, groups them, and lets you filter, move with the keyboard and pick cards. Open one and use the strip at the top to switch concepts or to try the “Pick 2 from the GY” prompt.</p>
+  <p class="shared">The same in all four: switch piles without closing (Deck, GY, Banished, Extra Deck tabs, with counts), <kbd>/</kbd> to filter, a gold play mark on cards you can act on now, “Not in your Extra Deck, summonable now” as its own group, Deck copies stacked as ×N, and cards you can't pick greyed out with the reason given.</p>
+  <div class="grid">
+    <article>
+      <a class="frame" href="a-sheet.html"><iframe src="a-sheet.html" title="Concept A preview" tabindex="-1" loading="lazy"></iframe></a>
+      <h2><span class="l">A</span> Contact sheet + preview</h2>
+      <p>The closest to today, fixed. A tight grid with 4 px gaps and no names, so the 15-card Extra Deck and the 21-card GY each fit on one screen. Names, stats and the action move to a fixed pane on the right that follows the pointer or the keyboard. Quick chips (All, Summonable now, Fusion, Synchro, Xyz, Link) and a sort menu; “By type” flows small groups side by side. On a phone the pane becomes a one-line strip above the grid with the action button.</p>
+      <p class="tradeoff">Best for: scanning many cards fast. Cost: you read names in one place, not on the card.</p>
+      <div class="links"><a href="a-sheet.html">Open</a><a href="a-sheet.html?mode=pick">Open in pick mode</a></div>
+    </article>
+    <article>
+      <a class="frame" href="b-shelves.html"><iframe src="b-shelves.html" title="Concept B preview" tabindex="-1" loading="lazy"></iframe></a>
+      <h2><span class="l">B</span> Grouped shelves</h2>
+      <p>Grouping first. Each group is a horizontal shelf you can collapse, and you choose what the shelves are: Summonable / Type / Level, Rank and Link / Attribute for the Extra Deck, Most recent / Type for the GY. “Summonable now” is the gold shelf at the top. Bigger cards than A, with Level, Rank or Link on the corner; the name shows on the card itself only when you point at it or focus it. Up and down jump between shelves, left and right move along one. Shelves swipe sideways on a phone.</p>
+      <p class="tradeoff">Best for: “what can I make now?” and big Extra Decks. Cost: long shelves scroll sideways.</p>
+      <div class="links"><a href="b-shelves.html">Open</a><a href="b-shelves.html?mode=pick">Open in pick mode</a></div>
+    </article>
+    <article>
+      <a class="frame" href="c-ledger.html"><iframe src="c-ledger.html" title="Concept C preview" tabindex="-1" loading="lazy"></iframe></a>
+      <h2><span class="l">C</span> Ledger</h2>
+      <p>A table with small thumbnails: name, type, Level/Rank/Link, ATK, DEF, attribute, and the action as a real button on the row. Click a column to sort; the filter matches names and also “fiend”, “link-2” or “2500”. The big card appears beside the row you're on. Picking uses checkboxes, so it reads like any list where you tick items. On a phone it becomes two-line rows: name, then one line of stats.</p>
+      <p class="tradeoff">Best for: comparing stats and finding a card by type or ATK. Cost: less visual, art is small.</p>
+      <div class="links"><a href="c-ledger.html">Open</a><a href="c-ledger.html?mode=pick">Open in pick mode</a></div>
+    </article>
+    <article>
+      <a class="frame" href="d-fan.html"><iframe src="d-fan.html" title="Concept D preview" tabindex="-1" loading="lazy"></iframe></a>
+      <h2><span class="l">D</span> Fan + tray</h2>
+      <p>Like holding the pile. All cards overlap in one fan along the bottom; moving the pointer across it (or the arrow keys) riffles through them, and the card you're on shows large above with its name, stats and action. The GY and banished fans keep their order, newest on the left, so they read as a timeline (“3 sent after it”). Group buttons jump along the fan. In pick mode the chosen cards fill numbered slots beside the big card.</p>
+      <p class="tradeoff">Best for: reading one card at a time and the GY's order. Cost: you never see every card at full size at once.</p>
+      <div class="links"><a href="d-fan.html">Open</a><a href="d-fan.html?mode=pick">Open in pick mode</a></div>
+    </article>
+  </div>
+  <div class="tablewrap">
+  <table>
+    <caption>Side by side</caption>
+    <thead><tr><th></th><th>A Contact sheet</th><th>B Shelves</th><th>C Ledger</th><th>D Fan + tray</th></tr></thead>
+    <tbody>
+      <tr><td>Where the name is</td><td>Side pane (strip on phone)</td><td>On the card, on hover or focus</td><td>On every row</td><td>Large, above the fan</td></tr>
+      <tr><td>Cards visible at once</td><td>Most (about 50 in a 1080 px dialog)</td><td>About 10 per shelf</td><td>About 12 rows</td><td>All, overlapped</td></tr>
+      <tr><td>Grouping</td><td>Chips + “By type” sort</td><td>Shelves, 4 ways</td><td>Group rows + column sort</td><td>Group jump buttons</td></tr>
+      <tr><td>Keyboard</td><td>Arrows in a grid, Space picks</td><td>Arrows across shelves</td><td>Up/Down rows, Space ticks</td><td>Left/Right riffle</td></tr>
+      <tr><td>Picking</td><td>Numbered gold outline + footer</td><td>Card lifts + slots in footer</td><td>Checkboxes</td><td>Numbered slots by the big card</td></tr>
+      <tr><td>Phone</td><td>Grid + strip</td><td>Swipe shelves</td><td>Two-line rows</td><td>Big card + swipe fan</td></tr>
+    </tbody>
+  </table>
+  </div>
+</main>
+<script>
+  // scale each live preview to its frame
+  const fit = () => document.querySelectorAll(".frame").forEach((f) => { f.querySelector("iframe").style.transform = `scale(${f.clientWidth / 1100})`; });
+  addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

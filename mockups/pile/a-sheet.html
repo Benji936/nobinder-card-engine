@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pile viewer A: contact sheet + preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="pile.css">
+<style>
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .left { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  .chips { flex: none; display: flex; gap: 6px; padding: 10px 16px 0; overflow-x: auto; }
+  .chips button { flex: none; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; }
+  .chips button:hover { color: var(--ink); border-color: var(--line-2); }
+  .chips button[aria-pressed="true"] { color: var(--ink); background: var(--gold-soft); border-color: var(--gold); }
+  .chips button.kind::before { margin-right: 0; }
+  .chips span { color: var(--ink-3); }
+  .scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 16px 16px; }
+  .grp { margin: 12px 0 6px; display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--ink-2); }
+  .grp:first-child { margin-top: 2px; }
+  .grp b { font-weight: 600; color: var(--ink); }
+  .grp .muted { font-size: 12px; }
+  .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 4px; }
+  .t { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 3px; background: var(--zone); }
+  .t img { width: 100%; height: auto; aspect-ratio: 59 / 86; border-radius: 3px; object-fit: cover; }
+  .t:hover img, .t:focus-visible img, .t.cur img { filter: brightness(1.12); }
+  .t.cur { outline: 2px solid var(--ink-2); outline-offset: 1px; }
+  .t:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+  .t .lv { position: absolute; left: 0; bottom: 0; min-width: 22px; padding: 0 4px; border-radius: 0 3px 0 3px; background: rgba(6, 12, 10, .86); font: 700 11px/17px Barlow; font-variant-numeric: tabular-nums; color: var(--ink); text-align: center; }
+  .t .lv::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--k); border-radius: 0 0 0 3px; }
+  .t .x { position: absolute; top: 2px; right: 2px; font: 700 11px/16px Barlow; padding: 0 4px; border-radius: 3px; background: rgba(6, 12, 10, .86); }
+  .t.no img { filter: grayscale(.85) brightness(.45); }
+  .t.no { cursor: not-allowed; }
+  .t[aria-pressed="true"] { outline: 3px solid var(--gold); outline-offset: 0; }
+  .t[aria-pressed="true"]::after { content: attr(data-ord); position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); font: 700 12px/20px Barlow; text-align: center; }
+  .also .t img { opacity: .9; }
+  .also .t::before { content: "+"; position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line-2); font: 700 13px/16px Barlow; text-align: center; color: var(--ink-2); z-index: 1; }
+  .flow { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: flex-start; }
+  .flow > div { flex: 0 0 auto; max-width: 100%; }
+  .flow .sheet { display: flex; flex-wrap: wrap; }
+  .flow .sheet li { width: 62px; }
+  .flow .grp { margin-top: 6px; }
+  .empty { padding: 32px 8px; color: var(--ink-3); text-align: center; }
+
+  /* preview pane */
+  .pv { min-height: 0; overflow: auto; border-left: 1px solid var(--line); background: var(--zone); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .pv .art { width: 100%; max-width: 240px; aspect-ratio: 59 / 86; align-self: center; border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); background: var(--panel-2); object-fit: cover; }
+  .pv h2 { margin: 0; font: 700 19px/1.2 "Barlow Semi Condensed", Barlow; }
+  .pv .m { font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+  .pv .tags { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+  .pv .status { font-size: 13px; padding: 8px 10px; border-radius: var(--r-m); border: 1px solid var(--line); color: var(--ink-2); }
+  .pv .status.ok { border-color: rgba(227, 180, 80, .5); background: var(--gold-soft); color: var(--ink); }
+  .pv .acts { display: grid; gap: 6px; }
+  .pv .acts .btn { justify-content: space-between; }
+  .pv .keys { margin-top: auto; font-size: 12px; color: var(--ink-3); display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; }
+  select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--zone); }
+
+  @media (max-width: 860px) { .body { grid-template-columns: minmax(0, 1fr) 230px; } }
+  @media (max-width: 640px) {
+    .flow .sheet li { width: 56px; }
+    .body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+    .sheet { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 3px; }
+    .scroll { padding: 8px 10px 12px; }
+    .chips { padding: 8px 10px 0; }
+    /* preview turns into a strip: small art, name, one action */
+    .pv { border-left: 0; border-top: 1px solid var(--line); padding: 8px 10px; display: grid; grid-template-columns: 44px 1fr auto; gap: 2px 10px; align-items: center; overflow: visible; }
+    .pv .art { width: 44px; height: auto; grid-row: span 2; border-radius: 3px; box-shadow: none; }
+    .pv h2 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pv .m { grid-column: 2; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pv .acts { grid-column: 3; grid-row: 1 / span 2; }
+    .pv .acts .btn { height: 40px; }
+    .pv .acts .btn:nth-child(n + 2), .pv .tags, .pv .status, .pv .keys { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <section class="dlg" role="dialog" aria-modal="true" aria-labelledby="ttl">
+    <header>
+      <h1 id="ttl"></h1>
+      <span class="h-sp" style="flex:1"></span>
+      <div class="seg" role="tablist" aria-label="Pile" id="tabs"></div>
+      <label class="find"><span class="sr">Filter by name</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg><input id="q" type="search" placeholder="Filter" autocomplete="off"><kbd>/</kbd></label>
+      <label class="sr" for="sort">Sort</label>
+      <select id="sort"></select>
+      <button class="iconbtn" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
+    </header>
+    <div class="body">
+      <div class="left">
+        <div class="chips" id="chips" role="group" aria-label="Show"></div>
+        <div class="scroll" id="list"></div>
+      </div>
+      <aside class="pv" id="pv" aria-live="polite"></aside>
+    </div>
+    <footer class="pickbar" id="pick" hidden></footer>
+  </section>
+</div>
+<script type="module">
+import { PILES, PICK, card, esc, img, big, lvShort, lvl, meta, kindLabel, stats, KIND_ORDER, groupBy, gridKeys, reviewBar } from "./pile.js";
+const S = { pile: "extra", q: "", sort: "", chip: "all", cur: null, mode: new URLSearchParams(location.search).get("mode") ?? "browse", picked: [] };
+const $ = (id) => document.getElementById(id);
+const setMode = reviewBar("a-sheet.html", S.mode, (m) => { S.mode = m; S.picked = []; if (m === "pick") S.pile = PICK.pile; setMode(m); draw(); });
+const SORTS = { gy: [["", "Newest first"], ["type", "By type"], ["name", "A to Z"]], banished: [["", "Newest first"], ["type", "By type"], ["name", "A to Z"]], deck: [["type", "By type"], ["name", "A to Z"]], extra: [["type", "By type, then Level"], ["name", "A to Z"], ["atk", "ATK high to low"]] };
+const pick = () => S.mode === "pick";
+const okPick = (id) => !pick() || PICK.ok(card(id));
+
+function tile(id, n = 1, extra = "") {
+  const c = card(id), p = PILES[S.pile], i = S.picked.indexOf(id);
+  const no = pick() && !okPick(id);
+  return `<li><button type="button" class="t${S.cur === id ? " cur" : ""}${no ? " no" : ""}" data-id="${id}" data-k="${c.k}" tabindex="-1"
+    aria-label="${esc(c.n)}, ${esc(meta(c))}${p.acts[id] ? ", " + esc(p.acts[id]) : ""}${no ? ", can't be chosen" : ""}" ${pick() ? `aria-pressed="${i >= 0}" data-ord="${i + 1}"` : ""} ${no ? 'aria-disabled="true"' : ""}>
+    ${img(id)}${lvShort(c) && (S.pile === "extra" || S.sort === "type") ? `<span class="lv">${lvShort(c)}</span>` : ""}${n > 1 ? `<span class="x">×${n}</span>` : ""}${p.acts[id] && !pick() ? `<span class="act" aria-hidden="true"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.5v9l7-4.5z"/></svg></span>` : ""}</button></li>`;
+}
+function sheet(list, cls = "") {
+  // the Deck has copies: one tile per card with ×N
+  const counted = S.pile === "deck" ? [...list.reduce((m, id) => m.set(id, (m.get(id) ?? 0) + 1), new Map())] : list.map((id) => [id, 1]);
+  return `<ul class="sheet ${cls}">${counted.map(([id, n]) => tile(id, n)).join("")}</ul>`;
+}
+function sorted(list) {
+  const by = S.sort;
+  const L = [...list];
+  if (by === "name") L.sort((a, b) => card(a).n.localeCompare(card(b).n));
+  if (by === "atk") L.sort((a, b) => (card(b).atk ?? -1) - (card(a).atk ?? -1));
+  if (by === "type") L.sort((a, b) => KIND_ORDER.indexOf(card(a).k) - KIND_ORDER.indexOf(card(b).k) || (card(a).lv ?? 0) - (card(b).lv ?? 0) || card(a).n.localeCompare(card(b).n));
+  return L;
+}
+function draw() {
+  const p = PILES[S.pile];
+  if (!SORTS[S.pile].some(([v]) => v === S.sort)) S.sort = SORTS[S.pile][0][0];
+  $("ttl").innerHTML = pick() ? `Graveyard<small>pick ${PICK.need}</small>` : `${p.label}<small>${p.cards.length}</small>`;
+  $("tabs").innerHTML = Object.entries(PILES).map(([k, v]) => `<button type="button" role="tab" aria-selected="${k === S.pile}" data-pile="${k}" ${pick() && k !== PICK.pile ? "disabled" : ""}>${v.label}<b>${v.cards.length}</b></button>`).join("");
+  $("sort").innerHTML = SORTS[S.pile].map(([v, t]) => `<option value="${v}"${v === S.sort ? " selected" : ""}>${t}</option>`).join("");
+  const match = (id) => !S.q || card(id).n.toLowerCase().includes(S.q);
+  let list = p.cards.filter(match);
+  // quick chips: per pile, the groups that exist in it
+  const kinds = [...new Set(p.cards.map((id) => card(id).k))].sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
+  const chips = [["all", "All", p.cards.length]];
+  if (S.pile === "extra") chips.push(["now", "Summonable now", Object.keys(p.acts).length]);
+  else if (Object.keys(p.acts).length) chips.push(["now", "Can act now", Object.keys(p.acts).length]);
+  if (pick()) chips.splice(1, 9, ["ok", "Can be chosen", p.cards.filter(okPick).length]);
+  for (const k of kinds) chips.push([k, k === "Monster" ? "Monsters" : k + (k === "Xyz" || k === "Synchro" || k === "Fusion" ? "" : "s"), p.cards.filter((id) => card(id).k === k).length, k]);
+  if (S.chip !== "all" && !chips.some(([v]) => v === S.chip)) S.chip = "all";
+  $("chips").innerHTML = chips.map(([v, t, n, k]) => `<button type="button" data-chip="${v}" aria-pressed="${S.chip === v}" ${k ? `class="kind" data-k="${k}"` : ""}>${t} <span>${n}</span></button>`).join("");
+  if (S.chip === "now") list = list.filter((id) => p.acts[id]);
+  else if (S.chip === "ok") list = list.filter(okPick);
+  else if (S.chip !== "all") list = list.filter((id) => card(id).k === S.chip);
+  list = sorted(list);
+  let html = "";
+  if (S.sort === "type" && S.chip === "all") {
+    html = `<div class="flow">${groupBy(list, (c) => c.k, KIND_ORDER).map(([k, ids]) => `<div><p class="grp"><span class="kind" data-k="${k}"><b>${kindLabel({ k })}${k === "Monster" ? "s" : ""}</b></span><span class="muted">${ids.length}</span></p>${sheet(ids)}</div>`).join("")}</div>`;
+  } else html = list.length ? sheet(list) : "";
+  if (S.pile === "extra" && !pick()) {
+    const also = p.also.filter(match);
+    html += `<p class="grp"><b>Not in your Extra Deck, summonable now</b><span class="muted">${also.length}. Adds it to the Extra Deck, then summons it.</span></p>${sheet(also, "also")}`;
+  }
+  $("list").innerHTML = html || `<p class="empty">No card in the ${esc(p.label)} matches “${esc(S.q)}”.</p>`;
+  const first = $("list").querySelector("[data-id]");
+  if (first) (($("list").querySelector(`[data-id="${S.cur}"]`)) ?? first).tabIndex = 0;
+  if (!S.cur || !p.cards.concat(p.also ?? []).includes(S.cur)) S.cur = first ? +first.dataset.id : null;
+  preview(); pickbar();
+}
+function pickbar() {
+  const pb = $("pick");
+  pb.hidden = !pick();
+  if (pick()) pb.innerHTML = `<div class="q">${img(PICK.source, 30, 44)}<div><b>${PICK.title}</b><span>Snake-Eyes Diabellstar's cost. Space toggles, Enter confirms.</span></div></div>
+    <span class="count">${S.picked.length} / ${PICK.need}</span><button type="button" class="btn" ${S.picked.length ? "" : "disabled"} id="clear">Clear</button><button type="button" class="btn gold" ${S.picked.length === PICK.need ? "" : "disabled"}>Confirm</button>`;
+}
+function preview() {
+  const id = S.cur, el = $("pv");
+  if (!id) { el.innerHTML = `<p class="muted">Nothing to show.</p>`; return; }
+  const c = card(id), p = PILES[S.pile], also = p.also?.includes(id), act = p.acts[id];
+  const status = pick() ? (okPick(id) ? (S.picked.includes(id) ? `<p class="status ok">Chosen (${S.picked.indexOf(id) + 1} of ${PICK.need})</p>` : `<p class="status">Can be chosen</p>`) : `<p class="status">Can't be chosen: not a monster from the Main Deck.</p>`)
+    : S.pile === "extra" ? (act || also ? `<p class="status ok">Summonable now with your current field${also ? ". Not in your Extra Deck list yet." : "."}</p>` : `<p class="status">Not summonable with your current field.</p>`) : "";
+  const btns = pick() ? (okPick(id) ? `<button type="button" class="btn${S.picked.includes(id) ? "" : " gold"}" data-toggle="${id}">${S.picked.includes(id) ? "Unselect" : "Choose"} <kbd>Space</kbd></button>` : "")
+    : also ? `<button type="button" class="btn gold">Add and summon <kbd>Enter</kbd></button>` : act ? `<button type="button" class="btn gold">${esc(act)} <kbd>Enter</kbd></button>` : "";
+  el.innerHTML = `<img class="art" src="${big(id)}" alt="" width="240" height="350">
+    <div><h2>${esc(c.n)}</h2><p class="m" style="margin:4px 0 0">${esc(meta(c))}</p></div>
+    <div class="tags"><span class="kind" data-k="${c.k}">${kindLabel(c)}</span></div>${status}<div class="acts">${btns}</div>
+    <div class="keys"><kbd>← ↑ → ↓</kbd><span>Move</span><kbd>/</kbd><span>Filter</span><kbd>1–4</kbd><span>Switch pile</span><kbd>Esc</kbd><span>Close</span></div>`;
+}
+function toggle(id) {
+  if (!pick() || !okPick(id)) return;
+  const i = S.picked.indexOf(id);
+  if (i >= 0) S.picked.splice(i, 1); else if (S.picked.length < PICK.need) S.picked.push(id); else { S.picked.shift(); S.picked.push(id); }
+  S.cur = id;
+  $("list").querySelectorAll("[data-id]").forEach((b) => { const j = S.picked.indexOf(+b.dataset.id); b.setAttribute("aria-pressed", String(j >= 0)); b.dataset.ord = j + 1; });
+  preview(); pickbar();
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-id]"), pl = e.target.closest("[data-pile]"), ch = e.target.closest("[data-chip]"), tg = e.target.closest("[data-toggle]");
+  if (t) { S.cur = +t.dataset.id; if (pick()) toggle(S.cur); else t.focus(); }
+  if (pl) { S.pile = pl.dataset.pile; S.chip = "all"; S.cur = null; draw(); }
+  if (ch) { S.chip = ch.dataset.chip; draw(); }
+  if (tg) toggle(+tg.dataset.toggle);
+  if (e.target.closest("#clear")) { S.picked = []; draw(); }
+});
+// hover previews too: names live in the preview, not under every card
+$("list").addEventListener("mouseover", (e) => { const t = e.target.closest("[data-id]"); if (t && +t.dataset.id !== S.cur) { S.cur = +t.dataset.id; $("list").querySelectorAll(".cur").forEach((x) => x.classList.remove("cur")); t.classList.add("cur"); preview(); } });
+$("list").addEventListener("focusin", (e) => { const t = e.target.closest("[data-id]"); if (t) { S.cur = +t.dataset.id; $("list").querySelectorAll(".cur").forEach((x) => x.classList.remove("cur")); t.classList.add("cur"); preview(); } });
+$("list").addEventListener("keydown", (e) => { const t = e.target.closest("[data-id]"); if (t && e.key === " ") { e.preventDefault(); toggle(+t.dataset.id); } });
+gridKeys($("list"));
+$("q").addEventListener("input", (e) => { S.q = e.target.value.trim().toLowerCase(); draw(); });
+$("sort").addEventListener("change", (e) => { S.sort = e.target.value; draw(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); }
+  if (/^[1-4]$/.test(e.key) && document.activeElement.tagName !== "INPUT" && !pick()) { S.pile = Object.keys(PILES)[+e.key - 1]; S.chip = "all"; S.cur = null; draw(); }
+});
+if (pick()) S.pile = PICK.pile;
+draw();
+</script>
+</body>
+</html>
