@@ -1,4 +1,4 @@
-// Combo simulator, one screen: your field and hand, a card search that adds to your hand, the steps along the bottom.
+// Combo simulator, one screen: your field and hand, a card search that adds to your hand, the steps down the left.
 // Card actions open from a right-click (or click) menu. The engine runs in sim.worker.ts.
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
@@ -646,8 +646,10 @@ function renderSteps() {
   const tail = st.prompt && viewAt == null ? `<li class="step next">Your next step goes here</li>` : st.ended && viewAt == null ? `<li class="step next">Turn over</li>` : "";
   $("steps").innerHTML = items.join("") + tail;
   $("stepInfo").innerHTML = `${gs.length - 1} step(s)${viewAt != null ? ` · looking at step ${cur}` : ""}<br>Click a step to go back to it`;
-  if (viewAt == null) $("steps").scrollLeft = 1e6;
-  else { const c = $("steps").querySelector<HTMLElement>(".cur"); if (c) $("steps").scrollLeft = c.offsetLeft - $("steps").clientWidth / 2 + c.offsetWidth / 2; } // not scrollIntoView: it scrolls the page too
+  // keep the current step in view: a column on wide screens, a strip on narrow ones, so both axes (the other one just stays at 0)
+  const sl = $("steps"), c = viewAt == null ? null : sl.querySelector<HTMLElement>(".cur");
+  if (!c) sl.scrollTop = sl.scrollLeft = 1e6;
+  else { sl.scrollTop = c.offsetTop - sl.clientHeight / 2 + c.offsetHeight / 2; sl.scrollLeft = c.offsetLeft - sl.clientWidth / 2 + c.offsetWidth / 2; } // not scrollIntoView: it scrolls the page too
   ($("stepPrev") as HTMLButtonElement).disabled = cur <= 0;
   ($("stepNext") as HTMLButtonElement).disabled = viewAt == null;
 }
@@ -1207,7 +1209,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.pick != null) { const i = +b.dataset.pick; picks = picks.includes(i) ? picks.filter((x) => x !== i) : [...picks, i]; renderAsk(); return; }
   if (b.id === "confirmPick") { await answer({ t: "indices", indices: picks }); return; }
   if (b.dataset.rmstep != null) { await removeStep(+b.dataset.rmstep); return; }
-  if (b.dataset.step != null) { const i = +b.dataset.step; goingForward = i > (st?.steps.length ?? 0) - 1; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); return; }
+  if (b.dataset.step != null) { const i = +b.dataset.step; goingForward = i > (st?.steps.length ?? 0) - 1; viewAt = i >= fullSteps.length - 1 ? null : i; await rebuild(viewAt == null ? "Back to the latest step…" : `Going back to step ${groupOf(groups(fullSteps), i)}…`); $("steps").querySelector<HTMLElement>(".cur [data-step]")?.focus({ preventScroll: true }); return; } // focus stays in the list, for ↑ ↓
   if (b.id === "latest") { viewAt = null; goingForward = true; await rebuild("Back to the latest step…"); return; }
   if (b.dataset.add) { await addToHand(+b.dataset.add); return; }
   if (b.dataset.pull) { await pullExtra(+b.dataset.pull); return; }
@@ -1303,7 +1305,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if ((e.target as HTMLElement).closest?.(".side") && menu.hidden && pop.hidden) { setSide(false); return; } if (!menu.hidden) closeMenu(); else closePile(); closePop(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target as HTMLElement).closest("input,textarea") && !document.body.classList.contains("busy")) { e.preventDefault(); undo(); }
 
-  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && menu.hidden && pop.hidden && pileLoc == null && !(e.target as HTMLElement).closest?.("input,textarea,select,[role=dialog],.ask,.seg,.side")) { e.preventDefault(); stepBy(e.key === "ArrowLeft" ? -1 : 1); }
+  // ← → anywhere outside the editing tools; ↑ ↓ too while focus is in the steps list, and focus stays on the current step
+  const inSteps = !!(e.target as HTMLElement).closest?.(".steps"), d = ({ ArrowLeft: -1, ArrowRight: 1, ...(inSteps ? { ArrowUp: -1, ArrowDown: 1 } : {}) } as Record<string, number>)[e.key];
+  if (d && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && menu.hidden && pop.hidden && pileLoc == null && !(e.target as HTMLElement).closest?.("input,textarea,select,[role=dialog],.ask,.seg,.side")) {
+    e.preventDefault();
+    stepBy(d).then(() => { if (inSteps) $("steps").querySelector<HTMLElement>(".cur [data-step]")?.focus({ preventScroll: true }); });
+  }
 });
 
 // riffle: the pointer moving across the fan moves the big card; a mouse wheel scrolls the fan sideways

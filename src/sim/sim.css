@@ -1,4 +1,4 @@
-/* Combo simulator, one screen: field + hand (big), card search on the side, steps along the bottom. Desktop only. */
+/* Combo simulator, one screen: field + hand (big), card search on the right, steps down the left (a strip along the bottom on narrow screens). */
 /* NoBinder's dark palette, copied from TradeMarket's assets/main.css (html.dark) and named as there: the one place a hex lives.
    Graphite playmat, vermilion as the brand (primary action, focus, current), rose for danger (here: the opponent and removing). */
 :root {
@@ -18,6 +18,7 @@
   --opp: var(--c-danger); --opp-soft: color-mix(in srgb, var(--opp) 14%, transparent);
   --panel: var(--c-surface); --panel-2: var(--c-surface-2); --panel-3: color-mix(in srgb, var(--c-surface-2), var(--c-text) 6%); --pop: var(--c-surface-2);
   --r-s: 4px; --r-m: 8px;
+  --hist-w: 232px; --hist-h: 0px; /* the steps list: a column on the left (its width), or a strip along the bottom (its height) */
   --z-pop: 40; --z-menu: 50; --z-toast: 60;
 }
 :root { color-scheme: dark; accent-color: var(--primary); }
@@ -39,7 +40,7 @@ img { display: block; }
 .muted { color: var(--ink-3); }
 .small { font-size: 13px; }
 
-.app { --side-w: 340px; height: 100vh; height: 100dvh; display: grid; grid-template-rows: 52px minmax(0, 1fr) 132px; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "top top" "table side" "hist hist"; }
+.app { --side-w: 340px; height: 100vh; height: 100dvh; display: grid; grid-template-rows: 52px minmax(0, 1fr); grid-template-columns: var(--hist-w) minmax(0, 1fr) 340px; grid-template-areas: "top top top" "hist table side"; }
 body.busy .table, body.busy .side, body.busy .hist { pointer-events: none; }
 body.busy .table { filter: saturate(.7); }
 body.busy { cursor: progress; }
@@ -70,10 +71,10 @@ body.busy { cursor: progress; }
 .linkish:hover { color: var(--ink); text-decoration-color: var(--primary); }
 
 /* ---------- table ---------- */
-/* field cards follow the window: 3 rows + question + hand fit the height (546px = top 52, steps 132, opponent 54, question 72,
-   hand 176, padding 60), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits beside the search */
-.table { --lock-h: 0px; --card-h: clamp(80px, min(calc((100vh - 546px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
-  grid-area: table; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; min-width: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
+/* field cards follow the window: 3 rows + question + hand fit the height (414px = top 52, opponent 54, question 72, hand 176,
+   padding 60, plus the steps strip when it's at the bottom), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits between the steps and the search */
+.table { --lock-h: 0px; --card-h: clamp(64px, min(calc((100vh - 414px - var(--hist-h) - var(--lock-h)) / 3), calc((100vw - var(--side-w) - var(--hist-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
+  grid-area: table; container: field / inline-size; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; min-width: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
 .opp { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line); font-size: 14px; min-height: 53px; flex-wrap: wrap; }
 .opp .lbl { color: var(--opp); font-weight: 600; }
 /* the opponent's row shares the top line with the turn buttons (its right corner: clear of the restrictions and the search) */
@@ -178,11 +179,11 @@ body.busy .dlgwrap { pointer-events: none; }
 .iconbtn:hover { border-color: var(--line-2); color: var(--ink); }
 .iconbtn svg { width: 16px; height: 16px; }
 /* folded: a tab on the right edge (room kept for it: --side-w), the field takes the column */
-.app.noside { --side-w: 120px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; }
+.app.noside { --side-w: 120px; grid-template-columns: var(--hist-w) minmax(0, 1fr); grid-template-areas: "top top" "hist table"; }
 .app.noside .side { display: none; }
 .side { animation: side-in .18s ease; }
 @keyframes side-in { from { transform: translateX(32px); opacity: 0; } }
-.sidelaunch { position: fixed; z-index: 9; /* under the card lists and dialogs it would cover */ right: 0; top: calc(52px + (100vh - 184px) / 2); transform: translateY(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 12px; border: 1px solid var(--line-2); border-right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: var(--panel-2); font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.sidelaunch { position: fixed; z-index: 9; /* under the card lists and dialogs it would cover */ right: 0; top: calc(52px + (100vh - 52px - var(--hist-h)) / 2); transform: translateY(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 12px; border: 1px solid var(--line-2); border-right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: var(--panel-2); font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .sidelaunch:hover { border-color: var(--primary); }
 .sidelaunch[hidden] { display: none; }
 .sidelaunch svg { width: 16px; height: 16px; color: var(--ink-3); }
@@ -208,8 +209,8 @@ body.busy .dlgwrap { pointer-events: none; }
 .side .foot { border-top: 1px solid var(--line); padding: 10px 16px; color: var(--ink-3); font-size: 13px; }
 
 /* ---------- steps ---------- */
-.hist { grid-area: hist; border-top: 1px solid var(--line); background: var(--panel); display: grid; grid-template-columns: 180px 1fr; min-width: 0; }
-.hist .meta { padding: 12px 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.hist { grid-area: hist; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hist .meta { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .hist .meta b { font: 700 15px/1.1 "Barlow Semi Condensed"; }
 .hist .meta span { color: var(--ink-3); font-size: 13px; }
 .hist .meta .mh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -217,9 +218,10 @@ body.busy .dlgwrap { pointer-events: none; }
 .stepnav .iconbtn { width: 30px; height: 30px; }
 .stepnav .iconbtn { border-color: var(--line); background: var(--panel-2); }
 .stepnav .iconbtn:disabled { opacity: .4; cursor: default; }
-.steps { list-style: none; margin: 0; padding: 14px 16px; display: flex; gap: 6px; overflow-x: auto; align-items: stretch; scrollbar-color: var(--line-2) transparent; }
+/* position: the steps' offsetTop/offsetLeft count from the list, for keeping the current one in view */
+.steps { position: relative; flex: 1; min-height: 0; list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; align-items: stretch; scrollbar-color: var(--line-2) transparent; }
 .step { flex: 0 0 auto; display: flex; }
-.step [data-step] { transition: border-color .15s, background-color .15s; width: 180px; display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; text-align: left; padding: 8px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); }
+.step [data-step] { transition: border-color .15s, background-color .15s; width: 100%; display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; text-align: left; padding: 8px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--panel-2); }
 .step img, .step .noimg { width: 30px; height: 44px; border-radius: 2px; }
 .step .noimg { background: var(--zone); border: 1px solid var(--line); }
 .step .i { display: block; font: 700 11px/1.2 Barlow; color: var(--ink-3); }
@@ -241,7 +243,7 @@ body.busy .dlgwrap { pointer-events: none; }
 .step.opp .i { color: var(--opp); }
 .step.cur [data-step] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .step.future [data-step] { opacity: .45; }
-.step.next { align-items: center; color: var(--ink-3); font-size: 13px; padding: 0 10px; }
+.step.next { align-items: center; color: var(--ink-3); font-size: 13px; padding: 6px 10px; }
 
 /* ---------- card menu ---------- */
 .menu { position: fixed; z-index: var(--z-menu); width: min(320px, calc(100vw - 16px)); max-height: 80vh; overflow: auto; background: var(--pop); border: 1px solid var(--line-2); border-radius: var(--r-m); box-shadow: 0 12px 32px rgba(0, 0, 0, .55); padding: 6px; }
@@ -480,12 +482,23 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
 /* ---------- narrower windows ---------- */
 /* the actions on the right never leave the screen: the brand goes first, then the context chips shrink, then the bar scrolls */
 @media (max-width: 1280px) { .brand span { display: none; } }
-/* the hand's label moves above it, so the cards keep the field's full width */
-@media (max-width: 1180px) {
+/* the hand's label moves above it, so the cards keep the field's full width (the field's width: the steps and the search share the row) */
+@container field (max-width: 920px) {
   .handlbl { position: static; max-width: none; padding: 6px 16px 0; }
   .handlbl br { display: none; }
   .handlbl b { margin-right: 6px; }
   .hand { padding: 4px 16px 10px; min-height: 0; }
+}
+/* the steps narrow to a rail: card and number only (the full text stays in each step's tooltip) */
+@media (min-width: 901px) and (max-width: 1180px) {
+  :root { --hist-w: 80px; }
+  .hist .meta { padding: 10px 6px; align-items: center; }
+  .hist .meta .mh { flex-direction: column; }
+  #stepInfo { display: none; }
+  .steps { padding: 6px; }
+  .step [data-step], .step:has(.rm) [data-step] { grid-template-columns: 1fr; justify-items: start; padding: 6px; } /* left, so the × in the corner stays off the card */
+  .step [data-step] .t { display: none; }
+  .step.next { font-size: 12px; text-align: center; padding: 4px; }
 }
 @media (max-width: 1100px) {
   .top { overflow-x: auto; scrollbar-width: none; padding: 0 12px; }
@@ -499,11 +512,17 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
 }
 /* the search becomes a drawer over the field; its edge tab and Esc still fold it */
 @media (max-width: 900px) {
-  .app, .app.noside { --side-w: 0px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; }
+  /* the steps go back to a strip along the bottom: the field keeps the full width */
+  :root { --hist-w: 0px; --hist-h: 132px; }
+  .app, .app.noside { --side-w: 0px; grid-template-rows: 52px minmax(0, 1fr) 132px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; }
   .side { position: fixed; z-index: 35; right: 0; top: 52px; bottom: 132px; width: min(340px, calc(100vw - 24px)); box-shadow: -16px 0 40px rgba(0, 0, 0, .5); }
   .hand .cardbtn { --card-w: 76px; --card-h: 111px; }
-  .hist { grid-template-columns: 112px minmax(0, 1fr); }
-  .hist .meta { padding: 10px 12px; }
+  .hist { display: grid; grid-template-columns: 112px minmax(0, 1fr); border-right: 0; border-top: 1px solid var(--line); }
+  .hist .meta { padding: 10px 12px; border-bottom: 0; border-right: 1px solid var(--line); justify-content: center; }
+  .steps { flex-direction: row; overflow: auto hidden; padding: 14px 16px; }
+  .step { flex: 0 0 auto; }
+  .step [data-step] { width: 180px; }
+  .step.next { padding: 0 10px; }
 }
 @media (max-width: 600px) {
   .table { --card-h: clamp(44px, min(calc((100dvh - 500px - var(--lock-h)) / 3), calc((100vw - 40px) / 7.4)), 120px); }
