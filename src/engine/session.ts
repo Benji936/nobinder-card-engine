@@ -113,6 +113,8 @@ export const plain = (v: any): any =>
 const POS_OF: Record<Pos, number> = { ATK: POS.FACEUP_ATTACK, DEF: POS.FACEUP_DEFENSE, SET: POS.FACEDOWN_DEFENSE };
 const LOC_OF = { MZONE: LOC.MZONE, SZONE: LOC.SZONE } as const;
 const DUEL_PSEUDO_SHUFFLE = 0x10;
+/** Scripts that register a global effect or counter when their first copy is created (see SimSession.lateWatchers). */
+const WATCHER = /GlobalCheck|global_check|AddCustomActivityCounter/;
 
 /** Prompt identity for the replay check: type, player and the offered cards. */
 export function promptSignature(p: Prompt): string {
@@ -211,7 +213,19 @@ export class SimSession {
       if (trap) { while (takenS.has(sz)) sz++; d.add(c, LOC.SZONE, 1, POS.FACEDOWN_DEFENSE, sz); takenS.add(sz); }
       else d.add(c, LOC.HAND, 1);
     }
+    // Turn watchers: some scripts track the turn from the moment their first copy exists ("if a monster was Tributed
+    // this turn", activity counters). A card brought in mid-duel (added to the hand, pulled into the Extra Deck) would
+    // have missed what came before, so each card that could come in later and has one is here from the start: one copy
+    // under the opponent's Deck (Extra Deck monsters: their Extra Deck). Added first, so the cards above stay on top.
+    for (const c of this.lateWatchers(main, extra)) d.add(c, this.env.db.isExtra(c) ? LOC.EXTRA : LOC.DECK, 1);
     for (let i = 0; i < 5; i++) d.add(89631139, LOC.DECK, 1); // Blue-Eyes White Dragon: vanilla, never acts
+  }
+
+  /** Cards not in your Deck or Extra Deck from the start (so they could be brought in later) whose script registers a turn watcher. */
+  private lateWatchers(main: number[], extra: number[]): number[] {
+    const s = this.setup, have = new Set([...main, ...extra, ...s.hand, ...s.field.map((p) => p.code), ...s.grave, ...s.banished]);
+    const zones = [...(s.main.mode === "list" ? ["DECK" as const] : []), ...(s.extra.mode === "list" ? ["EXTRA" as const] : [])];
+    return zones.flatMap((z) => catalogueFor(this.env, z)).filter((c) => !have.has(c) && this.allowed(c, new Map()) > 0 && WATCHER.test(this.env.scripts(`c${c}.lua`) ?? ""));
   }
 
   /** Process until a prompt the user must answer (or the duel ends). Player-1 prompts are answered here. */
