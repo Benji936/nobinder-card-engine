@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combos · B · Boards</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Concept B: one tile per combo, built like Explore's deck box. The lid is the end board laid out on its zones;
+     the starting hand is held in front of it, sinking into the lid's lower edge the way Explore's cover cards do. */
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+  @media (max-width: 1099px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 639px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .tile { position: relative; display: flex; flex-direction: column; border: 1px solid var(--db-line); border-radius: var(--r-lg); background: var(--c-surface); }
+  .tile:hover { border-color: var(--c-border); box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+  .tile:has(.tile__name:focus-visible) { outline: 2px solid var(--c-trade); outline-offset: 2px; }
+  .lid {
+    position: relative; display: grid; place-items: center; height: 196px; padding: 14px 16px 18px 104px;
+    border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 1px solid var(--db-line);
+    background: radial-gradient(120% 100% at 60% 30%, var(--c-page), var(--c-well) 75%);
+  }
+  .lid .mf { --zw: 34px; }
+  .lid__gy { position: absolute; right: 10px; top: 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+  .hand { position: absolute; left: 14px; bottom: -22px; z-index: 1; }
+  .hand .fan__c img { box-shadow: 0 0 0 2px var(--c-surface), 0 6px 16px rgba(0,0,0,.45); }
+  .body { display: grid; gap: 4px; padding: 30px 16px 14px; }
+  .tile__name { font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--fs-lg); font-weight: 800; letter-spacing: -.01em; text-decoration: none; line-height: 1.2; }
+  .tile__name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  .tile__name:focus-visible { outline: none; }
+  .tile:hover .tile__name { text-decoration: underline; text-decoration-color: var(--c-trade); text-underline-offset: 3px; }
+  .facts { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; color: var(--c-muted); font-size: var(--fs-body-sm); }
+  .facts b { color: var(--c-text); font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--fs-ml); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .notes { display: grid; gap: 2px; min-height: 20px; }
+  .foot { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; margin-top: auto; padding: 0 8px 8px 16px; }
+  .foot .btn { flex: 1; }
+  .foot .hint { flex: 1; color: var(--c-muted); font-size: var(--fs-body-sm); }
+  /* the add tile: same box, dashed, the lid empty */
+  .tile--add { border-style: dashed; border-color: color-mix(in srgb, var(--c-muted) 55%, transparent); background: transparent; text-decoration: none; }
+  .tile--add .lid { background: none; border-bottom-style: dashed; border-bottom-color: color-mix(in srgb, var(--c-muted) 35%, transparent); padding-left: 16px; }
+  .tile--add .mf__z { border-style: dashed; }
+  .tile--add:hover { border-color: var(--c-trade); box-shadow: none; }
+  .tile--add:hover .plus { background: var(--c-trade); color: var(--c-on-accent); }
+  .plus { position: absolute; display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-pill); background: var(--c-surface-2); border: 1px solid var(--c-border); }
+  .plus .ic { width: 26px; height: 26px; }
+  .tile--add .body { padding-top: 16px; }
+  .tile--add p { margin: 0; color: var(--c-muted); font-size: var(--fs-body-sm); }
+  .tile--add.is-only { max-width: 420px; }
+  .filters { display: flex; gap: 8px; margin-left: auto; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { COMBOS, empty, name, esc } from "./data.js";
+import { bar, tabs, icon, img, miniField, starterFan } from "./ui.js";
+
+const list = empty ? [] : COMBOS;
+const addTile = (only) => `<li><a class="tile tile--add ${only ? "is-only" : ""}" href="sim.html">
+  <div class="lid">${miniField({}, { label: false })}<span class="plus">${icon("plus")}</span></div>
+  <div class="body"><span class="tile__name">New combo</span>
+  <p>${only ? "Pick a hand from this deck, play it out, and save the board it ends on." : "Play a new line from this deck's cards."}</p></div>
+</a></li>`;
+const tile = (c) => `<li class="tile">
+  <div class="lid">
+    ${miniField(c.board)}
+    <span class="lid__gy">GY ${c.gy}</span>
+    <span class="hand" aria-label="Starts with ${esc(c.starters.map(name).join(" and "))}">${starterFan(c.starters, 58)}</span>
+  </div>
+  <div class="body">
+    <a class="tile__name" href="sim.html">${esc(c.name)}</a>
+    <div class="facts"><span><b>${c.starters.length}</b> card${c.starters.length > 1 ? "s" : ""} in hand</span><span><b>${c.steps}</b> steps</span><span>Edited ${c.edited}</span></div>
+    <div class="notes">
+      ${c.versus ? `<span class="vs">Through ${img(c.versus, 14)} ${esc(name(c.versus))}</span>` : ""}
+      ${c.outside ? `<span class="warn">${icon("alert")} Uses ${esc(name(c.outside[0]))}, not in the deck</span>` : ""}
+    </div>
+  </div>
+  <div class="foot">
+    <a class="btn" href="sim.html">${icon("play")} Replay</a>
+    <a class="btn" href="sim.html">${icon("pencil")} Edit</a>
+    <button class="iconbtn" type="button" aria-label="More for ${esc(c.name)}">${icon("dots")}</button>
+  </div>
+</li>`;
+
+document.getElementById("app").innerHTML = `${bar("combos")}${tabs("combos", list.length)}
+<main class="cb">
+  ${list.length ? `<div class="cb-head">
+    <h1>${list.length} combos</h1>
+    <div class="filters"><button class="dm" type="button"><span class="dm__k">Starts with</span> Any card ${icon("chevD")}</button><button class="dm" type="button"><span class="dm__k">Sort</span> Edited ${icon("chevD")}</button></div>
+  </div>
+  <ul class="grid">${addTile(false)}${list.map(tile).join("")}</ul>` : `<div class="cb-head"><h1>No combos yet</h1></div><ul class="grid">${addTile(true)}</ul>`}
+</main>`;
+</script>
+</body>
+</html>

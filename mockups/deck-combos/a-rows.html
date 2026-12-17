@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combos · A · Lines</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Concept A: one row per combo, read left to right as the combo itself: the hand, the steps it takes, the board. */
+  .rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .row {
+    position: relative; display: grid; align-items: center; gap: 16px 24px;
+    grid-template-columns: minmax(180px, 260px) auto minmax(120px, 1fr) auto;
+    padding: 12px 16px 12px 20px; border: 1px solid var(--db-line); border-radius: var(--r-lg); background: var(--c-surface);
+  }
+  .row:hover { border-color: var(--c-border); }
+  .row:has(.row__name:focus-visible) { outline: 2px solid var(--c-trade); outline-offset: 2px; }
+  .row__name { font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--fs-ml); font-weight: 800; letter-spacing: -.01em; text-decoration: none; }
+  .row__name:focus-visible { outline: none; }
+  .row__name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  .row:hover .row__name { text-decoration: underline; text-decoration-color: var(--c-trade); text-underline-offset: 3px; }
+  .row__meta { margin-top: 2px; color: var(--c-muted); font-size: var(--fs-body-sm); }
+  .row__notes { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+  /* the line: hand, then the steps as a rule with the count on it, then the board */
+  .line { display: grid; grid-template-columns: auto minmax(88px, 140px) minmax(0, 1fr); align-items: end; gap: 12px; grid-column: 2 / 4; min-width: 0; }
+  .steps { position: relative; display: grid; place-items: center; height: 28px; align-self: center; margin-top: 18px; }
+  .steps::before { content: ""; position: absolute; left: 0; right: 6px; top: 50%; height: 1px; background: var(--c-border); }
+  .steps::after { content: ""; position: absolute; right: 0; top: calc(50% - 4px); border: 4px solid transparent; border-left: 6px solid var(--c-border); border-right: 0; }
+  .steps b { position: relative; padding: 2px 10px; border: 1px solid var(--c-border); border-radius: var(--r-pill); background: var(--c-surface); font-size: var(--fs-body-sm); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .steps b span { color: var(--c-muted); font-weight: 500; }
+  .board { min-width: 0; }
+  .row__act { position: relative; z-index: 1; display: flex; gap: 4px; }
+  .lbl { display: block; margin-bottom: 4px; color: var(--c-muted); font-size: var(--fs-xs); font-weight: 600; }
+  @media (max-width: 899px) {
+    .row { grid-template-columns: minmax(0, 1fr) auto; padding: 14px; }
+    .line { grid-column: 1 / -1; grid-row: 2; grid-template-columns: auto 112px; gap: 8px 12px; justify-content: start; }
+    .line .board { grid-column: 1 / -1; }
+    .board .cimg { width: 38px; height: auto; }
+    .row__act { grid-column: 2; grid-row: 1; align-self: start; }
+    .row__act .btn { width: 44px; padding: 0; } .row__act .btn span { display: none; }
+    .board { overflow-x: auto; scrollbar-width: none; }
+  }
+  .empty-line { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; }
+  .ghost { width: 44px; height: 64px; border: 1px dashed color-mix(in srgb, var(--c-muted) 60%, transparent); border-radius: 3px; }
+  .ghost-board { display: flex; gap: 4px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { COMBOS, empty, name, esc } from "./data.js";
+import { bar, tabs, icon, img, boardLine, starterFan } from "./ui.js";
+
+const list = empty ? [] : COMBOS;
+const row = (c) => `<li class="row">
+  <div>
+    <a class="row__name" href="sim.html">${esc(c.name)}</a>
+    <div class="row__meta">Edited ${c.edited}</div>
+    ${c.versus || c.outside ? `<div class="row__notes">
+      ${c.versus ? `<span class="vs">Through ${img(c.versus, 14)} ${esc(name(c.versus))}</span>` : ""}
+      ${c.outside ? `<span class="warn">${icon("alert")} Uses ${esc(name(c.outside[0]))}, not in the deck</span>` : ""}
+    </div>` : ""}
+  </div>
+  <div class="line">
+    <div><span class="lbl">Starts with</span>${starterFan(c.starters, 44)}</div>
+    <div class="steps"><b>${c.steps} <span>steps</span></b></div>
+    <div class="board"><span class="lbl">Ends on</span>${boardLine(c.board, 44)}</div>
+  </div>
+  <div class="row__act">
+    <a class="btn" href="sim.html">${icon("play")}<span>Replay</span></a>
+    <button class="iconbtn" type="button" aria-label="More for ${esc(c.name)}">${icon("dots")}</button>
+  </div>
+</li>`;
+
+document.getElementById("app").innerHTML = `${bar("combos")}${tabs("combos", list.length)}
+<main class="cb">
+  ${list.length ? `<div class="cb-head">
+    <h1>${list.length} combos</h1>
+    <p>Each one starts from cards in this deck. Open one to replay it step by step.</p>
+    <div class="cb-head__end"><a class="btn-primary" href="sim.html">${icon("plus")} New combo</a></div>
+  </div>
+  <ol class="rows">${list.map(row).join("")}</ol>` : `<div class="empty">
+    <div class="empty-line"><span class="ghost"></span><span class="ghost"></span><div class="steps" style="width:96px"><b>0 <span>steps</span></b></div><span class="ghost-board"><span class="ghost"></span><span class="ghost"></span><span class="ghost"></span></span></div>
+    <h2>No combos for this deck yet</h2>
+    <p>Pick an opening hand from this deck's cards, play it out in the simulator, and save the line. It shows up here with its starters and the board it ends on.</p>
+    <a class="btn-primary" href="sim.html">${icon("plus")} New combo</a>
+  </div>`}
+</main>`;
+</script>
+</body>
+</html>

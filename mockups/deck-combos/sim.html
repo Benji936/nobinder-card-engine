@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New combo · Snake-Eye Fiendsmith</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* The simulator opened from the Combos tab. Same table as the standalone sim, three differences:
+     the Deck and Extra Deck are the deck's own (locked), search splits into This deck / All cards with a way to put a
+     card in the decklist, and the steps run down the left as a list. */
+  body { overflow: hidden; }
+  .sim { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .sh { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 12px 20px; border-bottom: 1px solid var(--db-line); }
+  .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px 0 8px; border-radius: var(--r-sm); color: var(--c-muted); font-size: var(--fs-body-sm); font-weight: 600; text-decoration: none; }
+  .back:hover { color: var(--c-text); background: var(--c-surface-2); }
+  .sh .db-name { font-size: var(--fs-lg); max-width: 26ch; }
+  .sh .db-name::after { content: ""; display: inline-block; width: 14px; height: 14px; margin-left: 8px; vertical-align: -1px; background: var(--c-muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.84 1.83 3.75 3.75 1.84-1.83ZM3 17.25V21h3.75L17.81 9.93l-3.75-3.75L3 17.25Z'/%3E%3C/svg%3E") center / contain no-repeat; opacity: .7; }
+  .deckchip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--db-line); border-radius: var(--r-sm); font-size: var(--fs-body-sm); font-weight: 600; white-space: nowrap; min-width: 0; }
+  .deckchip .ic { width: 16px; height: 16px; color: var(--c-muted); }
+  .deckchip span { color: var(--c-muted); font-weight: 500; }
+  .sp { flex: 1; min-width: 8px; }
+  .status { color: var(--c-muted); font-size: var(--fs-body-sm); font-weight: 600; white-space: nowrap; }
+  .changes { color: var(--c-text); }
+  .changes b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-pill); background: var(--c-warn-fill, #F59E0B); color: #1A1205; font-size: var(--fs-xs); }
+
+  .body { display: grid; grid-template-columns: 296px minmax(0, 1fr) 344px; min-height: 0; }
+  /* ---------- steps, down the left ---------- */
+  .steps { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-right: 1px solid var(--db-line); background: var(--c-surface); }
+  .steps__h { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 16px; border-bottom: 1px solid var(--db-line); }
+  .steps__h h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; }
+  .steps__h small { margin-left: 6px; color: var(--c-muted); font-size: var(--fs-body-sm); font-variant-numeric: tabular-nums; }
+  .steps__h .sp { flex: 1; }
+  .sl { margin: 0; padding: 8px; list-style: none; overflow: auto; display: grid; align-content: start; gap: 2px; }
+  .st { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: var(--r-sm); text-align: left; }
+  .st:hover { background: var(--c-surface-2); }
+  .st .cimg { width: 30px; height: 44px; }
+  .st__n { display: block; color: var(--c-muted); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .st__t { display: block; font-size: var(--fs-body-sm); line-height: 1.35; }
+  .st[aria-current="step"] { background: var(--c-surface-2); border-color: var(--c-trade); }
+  .st[aria-current="step"] .st__n { color: var(--c-trade); }
+  .st--start { grid-template-columns: minmax(0, 1fr); }
+  .st--start .hand5 { display: flex; gap: 3px; margin-top: 4px; }
+  .st--start .hand5 .cimg { width: 26px; height: 38px; }
+  .next { margin: 4px 0 0; padding: 12px; border: 1px dashed color-mix(in srgb, var(--c-muted) 45%, transparent); border-radius: var(--r-sm); color: var(--c-muted); font-size: var(--fs-body-sm); }
+  .steps__f { padding: 10px 16px; border-top: 1px solid var(--db-line); color: var(--c-muted); font-size: var(--fs-xs); }
+
+  /* ---------- the table ---------- */
+  .table { --cw: 82px; --ch: calc(var(--cw) * 86 / 59); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; background: radial-gradient(120% 90% at 50% 40%, var(--c-page), var(--c-bg) 60%); }
+  .opp { display: flex; align-items: center; gap: 10px; padding: 8px 20px; border-bottom: 1px dashed var(--db-line); font-size: var(--fs-body-sm); }
+  .opp__k { color: var(--c-danger); font-weight: 700; }
+  .opp .btn { min-height: 36px; }
+  .field { display: grid; align-content: center; justify-content: center; gap: 10px; padding: 16px; grid-template-columns: repeat(7, var(--cw)); }
+  .z { position: relative; display: grid; place-items: center; width: var(--cw); height: var(--ch); border: 1px solid color-mix(in srgb, var(--c-border) 80%, transparent); border-radius: var(--r-xs); background: color-mix(in srgb, var(--c-well) 70%, transparent); color: color-mix(in srgb, var(--c-muted) 70%, transparent); font-size: var(--fs-xs); font-weight: 600; }
+  .z--none { visibility: hidden; }
+  .z .cimg { width: 100%; height: 100%; border-radius: var(--r-xs); }
+  .z.is-def .cimg { transform: rotate(-90deg) scale(.72); }
+  .z.is-set .cimg { filter: brightness(.55) saturate(.6); }
+  .pile { background: repeating-linear-gradient(45deg, #5A3A1E 0 6px, #4A2F18 6px 12px); border-color: #6B4524; color: var(--c-text); }
+  .pile b { padding: 1px 6px; border-radius: var(--r-chip); background: color-mix(in srgb, var(--c-surface) 90%, transparent); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+  .pile--extra { background: repeating-linear-gradient(45deg, #3A2F55 0 6px, #2E2545 6px 12px); border-color: #4A3D6B; }
+  .z__lbl { position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font-size: var(--fs-2xs); color: var(--c-muted); }
+  .lock { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-chip); background: color-mix(in srgb, var(--c-surface) 90%, transparent); }
+  .lock .ic { width: 12px; height: 12px; color: var(--c-muted); }
+  .handrow { padding: 10px 20px 18px; border-top: 1px solid var(--db-line); }
+  .handrow h3 { margin: 0 0 8px; font-size: var(--fs-body-sm); font-weight: 700; }
+  .handrow h3 small { color: var(--c-muted); font-weight: 500; margin-left: 6px; }
+  .hand { display: flex; gap: 12px; align-items: flex-start; }
+  .hc { position: relative; display: grid; gap: 6px; justify-items: center; }
+  .hc .cimg { width: 88px; height: 128px; border-radius: var(--r-xs); }
+  .hc.is-out .cimg { outline: 2px dashed var(--c-warn); outline-offset: 2px; }
+  .outchip { position: absolute; top: 4px; left: 4px; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: var(--r-chip); border: 1px solid var(--c-border); background: color-mix(in srgb, var(--c-surface) 90%, transparent); backdrop-filter: blur(3px); color: var(--c-warn); font-size: var(--fs-2xs); font-weight: 700; line-height: 16px; }
+  .outchip .ic { width: 11px; height: 11px; }
+  .mini { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--c-trade) 60%, transparent); color: var(--c-trade); font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; }
+  .mini .ic { width: 14px; height: 14px; }
+  .mini:hover { background: color-mix(in srgb, var(--c-trade) 14%, transparent); }
+  .mini.is-on { background: color-mix(in srgb, var(--c-trade) 14%, transparent); border-color: var(--c-trade); }
+
+  /* ---------- search ---------- */
+  .side { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--db-line); background: var(--c-surface); }
+  .side__h { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 10px; }
+  .side__h h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; }
+  .side__h small { color: var(--c-muted); font-size: var(--fs-xs); }
+  .q { position: relative; margin: 0 16px; }
+  .q .ic { position: absolute; left: 12px; top: 13px; color: var(--c-muted); }
+  .q input { width: 100%; height: 44px; padding: 0 12px 0 38px; border: 1px solid var(--c-trade); border-radius: var(--r-ml); background: #16181B; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; margin: 10px 16px 6px; padding: 3px; border-radius: var(--r-sm); background: var(--c-well); }
+  .seg button { min-height: 36px; border-radius: 4px; font-size: var(--fs-body-sm); font-weight: 600; color: var(--c-muted); }
+  .seg button small { margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .seg button[aria-pressed="true"] { background: var(--c-surface-2); color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-border); }
+  .res { margin: 0; padding: 6px 8px; list-style: none; overflow: auto; }
+  .r { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: var(--r-sm); }
+  .r:hover { background: var(--c-surface-2); }
+  .r .cimg { width: 36px; height: 52px; }
+  .r__n { display: block; font-size: var(--fs-body-sm); font-weight: 600; line-height: 1.3; }
+  .r__m { display: block; color: var(--c-muted); font-size: var(--fs-xs); }
+  .r__m.out { color: var(--c-warn); font-weight: 600; }
+  .r__a { display: flex; gap: 4px; }
+  .hbtn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm); border: 1px solid var(--db-line); color: var(--c-text); }
+  .hbtn:hover { border-color: var(--c-trade); }
+  .hbtn .ic { width: 16px; height: 16px; }
+  .side__f { padding: 10px 16px 14px; border-top: 1px solid var(--db-line); color: var(--c-muted); font-size: var(--fs-xs); line-height: 1.45; }
+
+  /* ---------- save dialog ---------- */
+  .scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(5,6,8,.62); }
+  .dlg { width: min(560px, 100%); border-radius: var(--r-2xl); border: 1px solid var(--c-border); background: var(--c-surface); box-shadow: 0 24px 64px rgba(0,0,0,.5); }
+  .dlg h2 { margin: 0; padding: 20px 24px 0; font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.02em; }
+  .dlg__b { display: grid; gap: 18px; padding: 16px 24px 8px; }
+  .fld label { display: block; margin-bottom: 6px; font-size: var(--fs-body-sm); font-weight: 600; }
+  .fld input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--c-border); border-radius: var(--r-ml); background: #16181B; }
+  .sum { display: flex; align-items: flex-end; gap: 12px; padding: 12px; border-radius: var(--r-panel); background: var(--c-well); }
+  .sum__k { display: block; margin-bottom: 4px; color: var(--c-muted); font-size: var(--fs-xs); font-weight: 600; }
+  .sum__steps { align-self: center; padding: 2px 10px; border: 1px solid var(--c-border); border-radius: var(--r-pill); font-size: var(--fs-body-sm); font-weight: 700; white-space: nowrap; }
+  .chg { display: grid; gap: 8px; }
+  .chg h3 { margin: 0; font-size: var(--fs-body-sm); font-weight: 700; }
+  .chk { display: grid; grid-template-columns: auto 34px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 56px; padding: 8px 12px; border: 1px solid var(--c-border); border-radius: var(--r-panel); cursor: pointer; }
+  .chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--c-trade); }
+  .chk small { display: block; color: var(--c-muted); font-size: var(--fs-xs); }
+  .chg p { margin: 0; color: var(--c-muted); font-size: var(--fs-xs); }
+  .dlg__f { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px 20px; }
+
+  /* ---------- phone: steps collapse to the current one, search becomes a sheet behind a button ---------- */
+  .m-only { display: none; }
+  @media (max-width: 899px) {
+    body { overflow: auto; }
+    .sim { height: auto; min-height: 100dvh; }
+    .sh { flex-wrap: wrap; padding: 8px 12px; gap: 6px; }
+    .sh .db-name { order: 5; flex: 1 0 100%; font-size: var(--fs-ml); max-width: none; padding: 0 4px; }
+    .deckchip, .sh .status, .sh .db-btn.hide-m, .back span { display: none; }
+    .sh .btn.changes { padding: 0 10px; }
+    .body { grid-template-columns: minmax(0, 1fr); align-content: start; }
+    .steps { display: block; border-right: 0; border-bottom: 1px solid var(--db-line); }
+    .sl, .steps__f, .steps__h { display: none; }
+    .m-only { display: block; }
+    .cur { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px 10px; }
+    .cur .cimg { width: 30px; height: 44px; }
+    .table { --cw: 44px; gap: 0; }
+    .field { gap: 5px; padding: 12px 8px 22px; }
+    .z { font-size: 9px; } .z__lbl { display: none; } .lock { display: none; }
+    .pile b { font-size: 10px; padding: 0 3px; }
+    .opp { padding: 8px 12px; flex-wrap: wrap; }
+    .handrow { padding: 10px 12px 88px; }
+    .hand { overflow-x: auto; }
+    .hc .cimg { width: 72px; height: 105px; }
+    .side { display: none; }
+    .fab { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 40; display: flex; gap: 8px; }
+    .fab .btn { flex: 1; background: var(--c-surface); }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { DECK, SIM, count, inDeck, name, esc } from "./data.js";
+import { icon, img } from "./ui.js";
+
+const showSave = new URLSearchParams(location.search).has("save");
+const n = SIM.steps.length;
+const zone = (k, label) => {
+  const v = SIM.board[k];
+  if (!v) return `<span class="z">${label}</span>`;
+  const [id, pos] = v;
+  return `<span class="z ${pos === "def" ? "is-def" : ""} ${pos === "set" ? "is-set" : ""}" title="${esc(name(id))}">${img(id, 82)}${pos === "set" ? `<span class="setchip">Set</span>` : ""}</span>`;
+};
+const pile = (cls, label, num, locked) => `<span class="z pile ${cls}" title="${label}"><b>${num}</b>${locked ? `<span class="lock" title="From ${esc(DECK.name)}">${icon("lock")}</span>` : ""}<span class="z__lbl">${label}</span></span>`;
+const field = [
+  `<span class="z z--none"></span>`, `<span class="z z--none"></span>`, zone("emzL", "EMZ"), `<span class="z z--none"></span>`, zone("emzR", "EMZ"), `<span class="z z--none"></span>`, `<span class="z">Banished<br>${SIM.piles.banished}</span>`,
+  `<span class="z">Field</span>`, zone("m1", "M1"), zone("m2", "M2"), zone("m3", "M3"), zone("m4", "M4"), zone("m5", "M5"), `<span class="z">GY<br>${SIM.piles.gy}</span>`,
+  pile("pile--extra", "Extra Deck", SIM.piles.extra, true), zone("s1", "S1"), zone("s2", "S2"), zone("s3", "S3"), zone("s4", "S4"), zone("s5", "S5"), pile("", "Deck", SIM.piles.deck, true),
+].join("");
+
+const handCard = (id) => {
+  const out = !inDeck(id);
+  return `<div class="hc ${out ? "is-out" : ""}">${img(id, 88)}${out ? `<span class="outchip">${icon("alert")}Not in deck</span><button class="mini is-on" type="button" aria-pressed="true" title="Goes into the Main Deck when you save. Press again to keep it out.">${icon("check")} Adding to Main</button>` : ""}</div>`;
+};
+const result = (id) => {
+  const n = inDeck(id);
+  return `<li class="r">${img(id, 36)}<span><span class="r__n">${esc(name(id))}</span>${n
+    ? `<span class="r__m">In deck ×${n}</span>`
+    : `<span class="r__m out">Not in deck</span>`}</span>
+    <span class="r__a">${n ? "" : `<button class="mini" type="button" title="Add to ${esc(DECK.name)}'s Main Deck">${icon("plus")} Main</button>`}
+    <button class="hbtn" type="button" aria-label="Add ${esc(name(id))} to hand" title="Add to hand">${icon("plus")}</button></span></li>`;
+};
+
+const saveDlg = `<div class="scrim"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="sv">
+  <h2 id="sv">Save combo</h2>
+  <div class="dlg__b">
+    <div class="fld"><label for="nm">Name</label><input id="nm" value="${esc(SIM.name)}"></div>
+    <div class="sum">
+      <div><span class="sum__k">Starts with</span><span style="display:flex;gap:3px">${SIM.startHand.slice(0, 2).map((id) => img(id, 34)).join("")}</span></div>
+      <span class="sum__steps">${n} steps</span>
+      <div><span class="sum__k">Ends on</span><span style="display:flex;gap:3px">${Object.values(SIM.board).map(([id]) => img(id, 34)).join("")}</span></div>
+    </div>
+    <div class="chg">
+      <h3>This combo uses a card that isn't in the deck</h3>
+      <label class="chk"><input type="checkbox" checked>${img(24224830, 34)}<span>Add Called by the Grave to the Main Deck<small>Main goes from 40 to 41</small></span></label>
+      <p>Leave it unticked and the combo is saved as it is, marked as using a card the deck doesn't have.</p>
+    </div>
+  </div>
+  <div class="dlg__f"><button class="btn" type="button">Keep playing</button><a class="btn-primary" href="b-boards.html">Save and go to Combos</a></div>
+</div></div>`;
+
+document.getElementById("app").innerHTML = `<div class="sim">
+  <header class="sh">
+    <a class="back" href="b-boards.html" aria-label="Back to Combos">${icon("back")}<span>Combos</span></a>
+    <button class="db-name" type="button" title="Rename">${esc(SIM.name)}</button>
+    <span class="deckchip" title="The Deck and Extra Deck come from the deck builder">${icon("lock")}${esc(DECK.name)} <span>Main ${count(DECK.main)} · Extra ${count(DECK.extra)}</span></span>
+    <span class="deckchip"><span>Format</span> TCG · Current</span>
+    <span class="sp"></span>
+    <span class="status">Not saved</span>
+    <button class="db-btn hide-m" type="button" aria-label="Undo the last step" title="Undo">${icon("undo")}</button>
+    <button class="db-btn hide-m" type="button" aria-label="Restart the turn" title="Restart turn">${icon("restart")}</button>
+    <button class="btn changes" type="button" title="Cards to add to the deck when you save">Deck changes <b>1</b></button>
+    <button class="btn-primary" type="button">Save combo</button>
+  </header>
+  <div class="body">
+    <nav class="steps" aria-label="Steps">
+      <div class="steps__h"><h2>Steps</h2><small>${n}</small><span class="sp"></span>
+        <button class="iconbtn" type="button" aria-label="Previous step">${icon("chevL")}</button>
+        <button class="iconbtn" type="button" aria-label="Next step" disabled style="opacity:.4">${icon("chevR")}</button></div>
+      <ol class="sl">
+        <li><button class="st st--start" type="button"><span><span class="st__n">Start</span><span class="st__t">${SIM.startHand.length} cards in hand</span><span class="hand5">${SIM.startHand.map((id) => img(id, 26)).join("")}</span></span></button></li>
+        ${SIM.steps.map(([id, t], i) => `<li><button class="st" type="button" ${i === n - 1 ? 'aria-current="step"' : ""}>${img(id, 30)}<span><span class="st__n">Step ${i + 1}</span><span class="st__t">${esc(t)}</span></span></button></li>`).join("")}
+        <li class="next">Your next step goes here</li>
+      </ol>
+      <div class="steps__f">Pick a step to go back to it. Playing from there replaces the steps after it.</div>
+      <div class="m-only"><span class="cur">${img(SIM.steps[n - 1][0], 30)}<span><span class="st__n" style="color:var(--c-trade)">Step ${n} of ${n}</span><span class="st__t">${esc(SIM.steps[n - 1][1])}</span></span><button class="iconbtn" type="button" aria-label="Show all steps">${icon("chevD")}</button></span></div>
+    </nav>
+    <main class="table">
+      <div class="opp"><span class="opp__k">Opponent</span><button class="btn" type="button">${icon("plus")} Floodgate or pre-turn card</button><span class="sp"></span><button class="btn" type="button">End the turn</button></div>
+      <div class="field" aria-label="Your field">${field}</div>
+      <div class="handrow"><h3>Hand <small>${SIM.hand.length}</small></h3><div class="hand">${SIM.hand.map(handCard).join("")}</div></div>
+    </main>
+    <aside class="side" aria-label="Add cards to your hand">
+      <div class="side__h"><h2>Add to hand</h2><small>Not a step</small></div>
+      <label class="q"><span class="sr">Search a card</span>${icon("search")}<input type="search" value="${SIM.search.q}"></label>
+      <div class="seg" role="group" aria-label="Search in"><button type="button" aria-pressed="false">This deck<small>3</small></button><button type="button" aria-pressed="true">All cards<small>6</small></button></div>
+      <ul class="res">${SIM.search.results.map(result).join("")}</ul>
+      <div class="side__f">This deck draws from ${esc(DECK.name)}'s ${count(DECK.main)} cards. A card from All cards goes in your hand; <b style="color:var(--c-text)">+ Main</b> also puts it in the decklist when you save the combo.</div>
+    </aside>
+  </div>
+  <div class="fab m-only"><button class="btn" type="button">${icon("search")} Add cards</button><button class="btn" type="button">${icon("undo")} Undo</button></div>
+</div>${showSave ? saveDlg : ""}`;
+</script>
+</body>
+</html>

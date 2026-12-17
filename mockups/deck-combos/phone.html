@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Phone frame</title>
+<style>
+  /* Screenshot helper: shows a mockup page at a phone's 390px width (headless Chrome won't open a window that narrow). */
+  html, body { margin: 0; height: 100%; background: #0B0C0E; }
+  body { display: grid; justify-content: center; padding: 20px 0; box-sizing: border-box; }
+  iframe { width: 390px; height: calc(100vh - 40px); border: 1px solid #3A3E45; border-radius: 14px; background: #111214; }
+</style></head>
+<body><script>
+  const f = document.createElement("iframe");
+  f.src = new URLSearchParams(location.search).get("p");
+  f.title = "Phone-width view";
+  document.body.append(f);
+</script></body></html>

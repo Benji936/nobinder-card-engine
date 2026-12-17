@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck builder · Combos tab mockups</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  main { max-width: 760px; padding: 40px 24px 64px; margin: 0 auto; }
+  h1 { margin: 0 0 8px; font-family: var(--font-display); font-stretch: var(--font-display-stretch); font-size: 2rem; font-weight: 800; letter-spacing: -.02em; }
+  h2 { margin: 32px 0 8px; font-size: var(--fs-ml); }
+  p, li { color: var(--c-muted); }
+  ul { padding-left: 20px; }
+  a { color: var(--c-trade); }
+  b { color: var(--c-text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Combos in the deck builder</h1>
+  <p>Static mockups: no engine runs. Deck, cards and art are real (passcodes from <code>public/data/cards.json</code>, art from YGOPRODeck). Add <code>?empty</code> to a list page for its empty state.</p>
+
+  <h2>The tab</h2>
+  <p>The builder has no tabs today: it's one bar and the deck. These mockups add a tab row under the bar, <b>Deck</b> and <b>Combos</b>, drawn like the card info pane's tabs (text, 2px vermilion underline). On Combos, the bar keeps the name, legality, format, undo/redo and Done, and drops grouping, sort and Show owned.</p>
+
+  <h2>Combos list: three concepts</h2>
+  <ul>
+    <li><a href="a-rows.html">A · Lines</a>: one row per combo, read like the combo: starting hand, a rule with the step count on it, then the end board as a line of cards.</li>
+    <li><a href="b-boards.html">B · Boards</a>: tiles like Explore's deck boxes. The lid is the end board on its real zones, with the starting hand held in front of it. New combo is the first tile.</li>
+    <li><a href="c-table.html">C · Table</a>: a compact table, filtered by "Starts with" chips (every starter in the deck's combos, with counts).</li>
+  </ul>
+
+  <h2>Simulator, opened from the deck</h2>
+  <ul>
+    <li><a href="sim.html">sim.html</a>: the Deck and Extra Deck are this deck's (locked), steps run down the left, search has This deck / All cards, and a card from outside the deck can be queued for the Main Deck.</li>
+    <li><a href="sim.html?save">sim.html?save</a>: Save, confirming the queued deck change, then back to Combos.</li>
+  </ul>
+  <p>Phone views: <a href="phone.html?p=a-rows.html">A</a>, <a href="phone.html?p=b-boards.html">B</a>, <a href="phone.html?p=c-table.html">C</a>, <a href="phone.html?p=sim.html">sim</a>.</p>
+</main>
+</body>
+</html>
