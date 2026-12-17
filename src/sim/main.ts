@@ -128,8 +128,8 @@ function busy(text: string | null) {
 }
 // new combos (main.region set) only get cards released in the format's region; older ones keep their Deck so their steps replay
 const regionOf = () => (/\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
-/** The format's region when the every-card Deck is filtered by it, and the card data (ot) leaves this card out of it. */
-const offRegion = (r: Row) => { const reg = work.setup.main.mode === "universal" && work.setup.main.region ? regionOf() : undefined; return reg && !(r[3] & EXTRA_T) && !(r[10] & (reg === "TCG" ? 2 : 1)) ? reg : null; };
+/** The format's region when the every-card Deck (and the every-monster Extra Deck) is filtered by it, and the card data (ot) leaves this card out. */
+const offRegion = (r: Row) => { const reg = work.setup.main.mode === "universal" && work.setup.main.region ? regionOf() : undefined; return reg && (!(r[3] & EXTRA_T) || work.setup.extra.mode === "all") && !(r[10] & (reg === "TCG" ? 2 : 1)) ? reg : null; };
 const effective = (s: SimSetup): SimSetup => ({ ...s, main: s.main.mode === "universal" && s.main.region ? { ...s.main, region: regionOf() } : s.main, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
 const shownLog = () => (viewAt == null ? work.log : work.log.slice(0, viewAt));
 
@@ -756,7 +756,7 @@ function renderSide() {
   const inPlay = (c: number) => (P ? [...P.hand, ...P.monsters, ...P.spells, ...P.grave, ...P.banished].filter((x: any) => x && x.code === c).length : 0);
   list.innerHTML = out.slice(0, 40).map((r) => {
     const lim = limitOf(r[0]), used = inPlay(r[0]), full = used >= lim;
-    return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used ? ` · ${used} in play` : ""}${offRegion(r) ? ` · <span class="lim" title="The card data lists it for the ${offRegion(r) === "TCG" ? "OCG" : "TCG"} only, so your ${offRegion(r)} Deck leaves it out: searches and draws can't find it. Add it from here, or pick the Worlds format.">Not in your ${offRegion(r)} Deck</span>` : ""}</div></div>
+    return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used ? ` · ${used} in play` : ""}${offRegion(r) ? ` · <span class="lim" title="The card data lists it for the ${offRegion(r) === "TCG" ? "OCG" : "TCG"} only, so your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"} leaves it out: effects can't find it there. Add it from here, or pick the Worlds format.">Not in your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"}</span>` : ""}</div></div>
       ${r[3] & EXTRA_T ? `<button type="button" data-addx="${r[0]}" ${!canAdd ? "disabled" : ""} title="${canAdd ? "Add to your Extra Deck, for effects that use it" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your Extra Deck">Extra</button>`
         : `<button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? `${esc(banlistName)} allows ${lim}` : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button>`}</li>`;
   }).join("") || `<li class="note">No card matches “${esc(q)}”.</li>`;

@@ -177,8 +177,9 @@ export class SimSession {
 
     // Deck. With `top`, shuffling is off and the Deck keeps insertion order: the last card added is the top card.
     const main: number[] = [], extra: number[] = [];
+    // the format's region (set with the every-card Deck) also filters the every-monster Extra Deck
+    const ot = s.main.mode === "universal" && s.main.region ? (s.main.region === "TCG" ? 2 : 1) : 3;
     if (s.main.mode === "universal") {
-      const ot = s.main.region === "TCG" ? 2 : s.main.region === "OCG" ? 1 : 3;
       if (s.main.refill) this.cap = new Map();
       for (const c of catalogueFor(this.env, "DECK")) if (this.env.db.get(c)![10] & ot) {
         const n = Math.min(s.main.copies, this.allowed(c, used));
@@ -191,7 +192,7 @@ export class SimSession {
       for (const c of [...s.hand, ...s.field.map((p) => p.code), ...s.grave, ...s.banished]) { const i = main.indexOf(c); if (i >= 0) main.splice(i, 1); }
     }
     if (s.extra.mode === "all") {
-      for (const c of catalogueFor(this.env, "EXTRA")) if (this.allowed(c, used) > 0) extra.push(c);
+      for (const c of catalogueFor(this.env, "EXTRA")) if (this.env.db.get(c)![10] & ot && this.allowed(c, used) > 0) extra.push(c);
     } else {
       extra.push(...s.extra.cards);
       for (const p of s.field) { const i = extra.indexOf(p.code); if (i >= 0) extra.splice(i, 1); }

@@ -7,6 +7,7 @@ Outputs (public/data/, git-ignored, regenerated from pinned vendor commits):
   version.json  vendor commit SHAs (used as cache key)
 
 Databases read: cards.cdb + release-*.cdb + prerelease-*.cdb (no rush, skills, unofficial).
+Region bits (ot 1 OCG, 2 TCG) are completed from YGOPRODeck release dates, cached in vendor/ygoprodeck/cardinfo.json.
 """
 import glob, json, os, sqlite3, subprocess
 
@@ -30,6 +31,36 @@ for path in dbs:
         setcodes = [(setcode >> (16 * i)) & 0xFFFF for i in range(4)]
         cards[cid] = [cid, alias, [s for s in setcodes if s], typ, atk, df, level, race, attr, name, ot]
     con.close()
+
+# Region fix: BabelCDB's ot lags behind real releases (a card out in the TCG can still be OCG only). YGOPRODeck's
+# release dates add the missing region bits; bits are only ever added. Cached once: delete the file to refresh.
+import datetime, urllib.request
+YGO = os.path.join(VENDOR, "ygoprodeck", "cardinfo.json")
+if not os.path.exists(YGO):
+    os.makedirs(os.path.dirname(YGO), exist_ok=True)
+    req = urllib.request.Request("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes", headers={"User-Agent": "card-data-build"})
+    with urllib.request.urlopen(req, timeout=120) as r, open(YGO, "wb") as f:
+        f.write(r.read())
+ygo_date = datetime.date.fromtimestamp(os.path.getmtime(YGO)).isoformat()
+today = datetime.date.today().isoformat()
+fixed = {1: [], 2: []}
+for x in json.load(open(YGO, encoding="utf-8"))["data"]:
+    mi = (x.get("misc_info") or [{}])[0]
+    for bit, key in ((2, "tcg_date"), (1, "ocg_date")):
+        d = mi.get(key)
+        if not d or d > today:
+            continue  # unreleased (or only announced) there
+        for cid in {x["id"], *(i["id"] for i in x.get("card_images", []))}:
+            c = cards.get(cid)
+            if c and not c[10] & bit:
+                c[10] |= bit
+                if not c[1]:
+                    fixed[bit].append(c[9])
+for c in cards.values():  # alternate artworks follow their original
+    if c[1] in cards:
+        c[10] |= cards[c[1]][10] & 3
+for bit, region in ((2, "TCG"), (1, "OCG")):
+    print(f"region fix (YGOPRODeck {ygo_date}): {len(fixed[bit])} cards now also {region}, e.g. {fixed[bit][:5]}")
 
 texts = {}
 for path in dbs:
@@ -65,6 +96,7 @@ with open(os.path.join(OUT, "scripts.json"), "w", encoding="utf-8") as f:
     json.dump(scripts, f, ensure_ascii=False, separators=(",", ":"))
 
 version = {k: sha(k) for k in ("CardScripts", "BabelCDB", "ocgcore-wasm")}
+version["ygoprodeck"] = ygo_date
 version["ygopro-core"] = subprocess.check_output(
     ["git", "-C", os.path.join(VENDOR, "ocgcore-wasm"), "ls-tree", "HEAD", "cpp/ygo"], text=True).split()[2]
 # content hash of what we ship: the browser cache key, so a rebuild from the same vendor commits still invalidates caches
