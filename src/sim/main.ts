@@ -4,13 +4,15 @@
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, forward, play, rewind } from "./anim.ts";
 import { wantOf } from "../engine/remap.ts";
+import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
+installThumbFallback();
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
 interface Combo { id: string; name: string; setup: SimSetup; log: LogEntry[]; updated: number }
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const thumb = (id: number) => `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
+const thumb = cardThumb;
 
 // ---------- card data ----------
 let rows = new Map<number, Row>();
@@ -23,7 +25,7 @@ const typ = (c: number) => rows.get(c)?.[3] ?? 0;
 const edKind = (c: number) => (typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion");
 const kindOf = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? "Extra Deck monster" : "Monster") : typ(c) & T.SPELL ? "Spell" : "Trap");
 const img = (c: number, w = 59, h = 86) => `<img src="${thumb(c)}" alt="" loading="lazy" width="${w}" height="${h}">`;
-const big = (id: number) => `https://images.ygoprodeck.com/images/cards/${id}.jpg`;
+const big = cardImage;
 const RACES = ["Warrior", "Spellcaster", "Fairy", "Fiend", "Zombie", "Machine", "Aqua", "Pyro", "Rock", "Winged Beast", "Plant", "Insect", "Thunder", "Dragon", "Beast", "Beast-Warrior", "Dinosaur", "Fish", "Sea Serpent", "Reptile", "Psychic", "Divine-Beast", "Creator God", "Wyrm", "Cyberse", "Illusion"];
 const ATTR = ["EARTH", "WATER", "FIRE", "WIND", "LIGHT", "DARK", "DIVINE"];
 const lowBit = (n: number) => Math.log2(n & -n);

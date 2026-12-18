@@ -2,8 +2,9 @@ nobinder-card-engine — third-party components
 ================================================
 
 This file lists every third-party component that is shipped to users (the
-browser downloads it) or that the build reads. Exact versions are pinned; the
-data build writes the same SHAs to public/data/version.json at build time.
+browser downloads it) or that the build reads. The commits below are the ones
+the current data build used; public/data/version.json records the SHAs of every
+build and wins if the two ever disagree.
 
 1. ygopro-core (EDOPro core, "OCGCore")
    Upstream:  https://github.com/edo9300/ygopro-core
@@ -33,7 +34,7 @@ data build writes the same SHAs to public/data/version.json at build time.
 
 4. Project Ignis CardScripts
    Upstream:  https://github.com/ProjectIgnis/CardScripts
-   Version:   commit 35c181d29d86d0cb9b457069ba466c88dab3d20f
+   Version:   commit 87253b31f964d3c4096ce2c1092df9589b781e0b
    License:   GNU Affero General Public License v3.0 (AGPL-3.0)
    Copyright: (C) 2020 Project Ignis contributors; per-file author credit lines.
    Shipped as: public/data/scripts.json (the .lua files, unmodified, concatenated
@@ -42,15 +43,36 @@ data build writes the same SHAs to public/data/version.json at build time.
 
 5. Project Ignis BabelCDB (card database)
    Upstream:  https://github.com/ProjectIgnis/BabelCDB
-   Version:   commit 59c0a67a6b774af3bd43e506d31ab6946c01124e
-   License:   NONE DECLARED in the repository. See docs/LEGAL-QUESTIONS.md.
+   Version:   commit 4eb7152866260086db000741c5de3ed38d0a08d6
+   License:   NONE DECLARED in the repository. See docs/LEGAL-ENGINE-INTEGRATION.md §3.
    Shipped as: public/data/cards.json (id, alias, setcodes, type, ATK, DEF,
-              level/scales, race, attribute, English name, OT) extracted from
-              cards.cdb and release-*.cdb. Card text is not shipped.
+              level/scales, race, attribute, English name, OT) and
+              public/data/texts.json (English card text and effect strings),
+              extracted from cards.cdb, release-*.cdb and prerelease-*.cdb.
 
-6. Yu-Gi-Oh! card names and game data
-   Yu-Gi-Oh! is (c) Studio Dice/SHUEISHA, TV TOKYO, KONAMI. Card names and game
-   mechanics are the property of Konami. This project is not affiliated with or
+6. Project Ignis LFLists (Forbidden & Limited lists)
+   Upstream:  https://github.com/ProjectIgnis/LFLists
+   Version:   commit 038204fb665fd4b34b8c5cd4f0e9c1bd53831b16 (and its git history)
+   License:   NONE DECLARED in the repository.
+   Shipped as: public/data/banlists.json (TCG, OCG, World, Traditional lists),
+              built by scripts/build-banlists.py.
+
+7. YGOPRODeck card database API (build input, not shipped)
+   Upstream:  https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes
+   Version:   fetched 2026-12-17 (version.json "ygoprodeck"), cached in
+              vendor/ygoprodeck/cardinfo.json
+   License:   none stated; API guide: https://ygoprodeck.com/api-guide/
+   Used for:  TCG/OCG release dates, to add missing region bits to cards.json.
+
+8. Card images
+   Served from NoBinder's own mirror (Cloudflare R2, VITE_R2_CARDS_BASE), not
+   hotlinked. Images originate from YGOPRODeck; card art is (c) Konami (item 9).
+   .env sets it for dev and build; only if it is unset does src/images.ts fall back to
+   images.ygoprodeck.com.
+
+9. Yu-Gi-Oh! card names, text, images and game data
+   Yu-Gi-Oh! is (c) Studio Dice/SHUEISHA, TV TOKYO, KONAMI. Card names, card
+   text, card art and game mechanics are the property of Konami. This project is not affiliated with or
    endorsed by Konami or Project Ignis.
 
 Development-only (not shipped): Vite (MIT), TypeScript (Apache-2.0),

@@ -26,6 +26,10 @@ Date of research: 2026-12-18. Scope: this repo (`nobinder-card-engine`, branch `
 
 ### Discrepancies found in this repo (fix before shipping, whatever option is chosen)
 
+Items 1-3 and the image hotlinks (§5) are now fixed: `THIRD_PARTY_NOTICES` now takes its
+pins from `version.json` and lists LFLists, YGOPRODeck and card images; `src/images.ts` reads NoBinder's R2 mirror
+(`VITE_R2_CARDS_BASE` in `.env`). Item 4 waits for the public repo URL.
+
 1. `THIRD_PARTY_NOTICES` item 5 says "Card text is not shipped". The build now ships `texts.json` with full card text.
 2. `THIRD_PARTY_NOTICES` pins CardScripts `35c181d2…` and BabelCDB `59c0a67a…`; the build actually used CardScripts
    `87253b31…` and BabelCDB `4eb71528…` (`public/data/version.json`). Generate the notices from `version.json`.
@@ -215,6 +219,26 @@ Source for all: https://ygoprodeck.com/api-guide/ (the guide links no separate T
 7. Show the Konami non-affiliation notice in the Combos tab; avoid "Yu-Gi-Oh!" in feature naming; prefer not to sell
    the simulator as a standalone paid product (gate it as part of a plan if needed — legal for AGPL, and a
    business call for Konami risk).
+
+### Best solution by resources and complexity
+
+Goal: ship legally with the least work and the least lasting cost. Each licence problem, cheapest fix first:
+
+| Problem | Cheapest sound fix | Effort | Cost if skipped |
+|---|---|---|---|
+| AGPL reaching NoBinder's code | Option (b): it is already how the engine is built (separate repo, `bridge.ts` origin allowlist, `postMessage` JSON). No rewrite. | Done in code; keep the rule "never import engine code into NoBinder" | Forced to publish NoBinder's frontend (option a) |
+| AGPL source offer (sec. 6 / 13) | Make this repo public on GitHub, tag each deploy, add a "Source" link + licence line in the engine UI pointing at the tag. ygopro-core is already public upstream; `docs/BUILD-WASM.md` names the commit. | ~1 hour: `gh repo create --public`, one link in `sim.html`, a tag step in the deploy | Licence breach the day it ships |
+| BabelCDB + LFLists have no licence | **Ask Project Ignis for written permission** (Discord, which their README names as the contact) to redistribute the extract in a free-to-use web tool, naming the fields and the attribution shown. | One message; wait for an answer | See below |
+| …if Project Ignis refuses or never answers | Card text (`texts.json[id][0]`) can come from NoBinder's YGOPRODeck data instead. But the core needs `setcodes` and exact `type`/`race`/`attribute` bitmasks (`src/engine/core.ts:23-26`) and the effect strings `str1..N` (`src/sim/main.ts:63`), which only BabelCDB provides in engine form. Rebuilding them is large and error-prone. | Days to weeks; correctness risk | Feature cannot ship without accepting the risk |
+| Image hotlinks | Done: R2 mirror. | — | IP blacklist by YGOPRODeck |
+| Konami | Keep the Combos tab free to use inside existing plans (no separate "pay to simulate" product), non-affiliation notice in the tab, no "Yu-Gi-Oh!" in the feature name, web only (no store-packaged engine). | Copy changes only | Higher takedown risk |
+
+Not worth it: option (c) server-side. It removes the least of the risk (NoBinder's code is already safe under b,
+and the data still gets copied) at the highest cost (rewrite, per-user state servers, latency).
+
+**So, in order:** (1) publish the repo and add the Source link; (2) message Project Ignis about BabelCDB/LFLists;
+(3) ship option (b) web-only with the Konami notice; (4) one paid hour with an open-source/IP lawyer on questions 1,
+3 and 5 below before public launch — the rest are covered by the plan above.
 
 ### Questions for a lawyer (in priority order)
 
