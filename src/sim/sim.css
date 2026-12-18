@@ -1,4 +1,4 @@
-/* Combo simulator, one screen: field + hand (big), card search on the right, steps down the left (a strip along the bottom on narrow screens). */
+/* Combo simulator, one screen: field + hand (big), card search on the right, steps down the left (a narrow rail on smaller screens). */
 /* NoBinder's dark palette, copied from TradeMarket's assets/main.css (html.dark) and named as there: the one place a hex lives.
    Graphite playmat, vermilion as the brand (primary action, focus, current), rose for danger (here: the opponent and removing). */
 :root {
@@ -18,7 +18,7 @@
   --opp: var(--c-danger); --opp-soft: color-mix(in srgb, var(--opp) 14%, transparent);
   --panel: var(--c-surface); --panel-2: var(--c-surface-2); --panel-3: color-mix(in srgb, var(--c-surface-2), var(--c-text) 6%); --pop: var(--c-surface-2);
   --r-s: 4px; --r-m: 8px;
-  --hist-w: 232px; --hist-h: 0px; /* the steps list: a column on the left (its width), or a strip along the bottom (its height) */
+  --hist-w: 232px; /* the steps column on the left (a rail on narrower screens) */
   --z-pop: 40; --z-menu: 50; --z-toast: 60;
 }
 :root { color-scheme: dark; accent-color: var(--primary); }
@@ -72,8 +72,8 @@ body.busy { cursor: progress; }
 
 /* ---------- table ---------- */
 /* field cards follow the window: 3 rows + question + hand fit the height (414px = top 52, opponent 54, question 72, hand 176,
-   padding 60, plus the steps strip when it's at the bottom), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits between the steps and the search */
-.table { --lock-h: 0px; --card-h: clamp(64px, min(calc((100vh - 414px - var(--hist-h) - var(--lock-h)) / 3), calc((100vw - var(--side-w) - var(--hist-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
+   padding 60), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits between the steps and the search */
+.table { --lock-h: 0px; --card-h: clamp(64px, min(calc((100vh - 414px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - var(--hist-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
   grid-area: table; container: field / inline-size; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; min-width: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
 .opp { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line); font-size: 14px; min-height: 53px; flex-wrap: wrap; }
 .opp .lbl { color: var(--opp); font-weight: 600; }
@@ -183,7 +183,7 @@ body.busy .dlgwrap { pointer-events: none; }
 .app.noside .side { display: none; }
 .side { animation: side-in .18s ease; }
 @keyframes side-in { from { transform: translateX(32px); opacity: 0; } }
-.sidelaunch { position: fixed; z-index: 9; /* under the card lists and dialogs it would cover */ right: 0; top: calc(52px + (100vh - 52px - var(--hist-h)) / 2); transform: translateY(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 12px; border: 1px solid var(--line-2); border-right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: var(--panel-2); font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.sidelaunch { position: fixed; z-index: 9; /* under the card lists and dialogs it would cover */ right: 0; top: calc(52px + (100vh - 52px) / 2); transform: translateY(-50%); display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 12px; border: 1px solid var(--line-2); border-right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: var(--panel-2); font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .sidelaunch:hover { border-color: var(--primary); }
 .sidelaunch[hidden] { display: none; }
 .sidelaunch svg { width: 16px; height: 16px; color: var(--ink-3); }
@@ -457,25 +457,25 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
 }
 
 /* ---------- Show: the field plays the combo; editing tools are hidden ---------- */
-.showbar { grid-area: hist; position: relative; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.showbar { grid-area: hist; position: relative; display: flex; flex-direction: column; gap: 16px; padding: 18px 16px 16px; border-right: 1px solid var(--line); background: var(--panel); min-width: 0; min-height: 0; overflow-y: auto; }
 .showbar[hidden] { display: none; }
-.showbar .prog { position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--line); }
+.showbar .prog { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--line); }
 .showbar .prog i { display: block; height: 100%; width: 0; background: var(--primary); transition: width .3s ease; }
-.showbar .cap { flex: 1; min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: center; }
+.showbar .cap { min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; }
 .showbar .cap img, .showbar .cap .noimg { width: 30px; height: 44px; border-radius: 3px; object-fit: cover; }
 .showbar .cap .noimg { display: block; background: var(--zone); border: 1px solid var(--line); }
 .showbar .cap .i { display: block; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
-.showbar .cap .t { display: block; font: 600 17px/1.25 "Barlow Semi Condensed"; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.showbar .ctl { flex: none; display: flex; align-items: center; gap: 6px; }
+.showbar .cap .t { display: block; font: 600 17px/1.25 "Barlow Semi Condensed"; overflow-wrap: anywhere; }
+.showbar .ctl { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .showbar .iconbtn:disabled { opacity: .35; }
 .showbar .play { width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
 .showbar .play:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--on-primary); }
-.showbar .seg { margin: 0 6px; }
+.showbar .seg { margin: 0; }
 .showbar .seg button { flex: none; height: 32px; padding: 0 10px; font-variant-numeric: tabular-nums; }
 #showBtn svg { width: 12px; height: 12px; }
-.showing .app { grid-template-rows: 0 minmax(0, 1fr) 76px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; --side-w: 40px; }
+.showing .app, .showing .app.noside { grid-template-rows: 0 minmax(0, 1fr); grid-template-columns: var(--hist-w) minmax(0, 1fr); grid-template-areas: "top top" "hist table"; --side-w: 40px; --hist-w: 220px; } /* the caption needs the room; the search is gone */
 .showing :is(.top, .side, .hist, .ask, .dlgwrap, .turn, .menu, .pop, .sidelaunch, #addOpp, [data-rmopp], .handlbl br, .handlbl .hint) { display: none !important; }
-.showing .table { --card-h: clamp(80px, min(calc((100vh - 400px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - 136px) / 6.4)), 180px); }
+.showing .table { --card-h: clamp(64px, min(calc((100vh - 324px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - var(--hist-w) - 136px) / 6.4)), 180px); }
 .showing :is(.cardbtn, .z, [data-pile]) { cursor: default; }
 .showing .cardbtn.act::after, .showing button.z.target { display: none; } /* no "you can act here" marks while watching */
 
@@ -490,7 +490,7 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
   .hand { padding: 4px 16px 10px; min-height: 0; }
 }
 /* the steps narrow to a rail: card and number only (the full text stays in each step's tooltip) */
-@media (min-width: 901px) and (max-width: 1180px) {
+@media (max-width: 1180px) {
   :root { --hist-w: 80px; }
   .hist .meta { padding: 10px 6px; align-items: center; }
   .hist .meta .mh { flex-direction: column; }
@@ -512,20 +512,13 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
 }
 /* the search becomes a drawer over the field; its edge tab and Esc still fold it */
 @media (max-width: 900px) {
-  /* the steps go back to a strip along the bottom: the field keeps the full width */
-  :root { --hist-w: 0px; --hist-h: 132px; }
-  .app, .app.noside { --side-w: 0px; grid-template-rows: 52px minmax(0, 1fr) 132px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "table" "hist"; }
-  .side { position: fixed; z-index: 35; right: 0; top: 52px; bottom: 132px; width: min(340px, calc(100vw - 24px)); box-shadow: -16px 0 40px rgba(0, 0, 0, .5); }
+  .app, .app.noside { --side-w: 0px; grid-template-columns: var(--hist-w) minmax(0, 1fr); grid-template-areas: "top top" "hist table"; }
+  .side { position: fixed; z-index: 35; right: 0; top: 52px; bottom: 0; width: min(340px, calc(100vw - 24px)); box-shadow: -16px 0 40px rgba(0, 0, 0, .5); }
   .hand .cardbtn { --card-w: 76px; --card-h: 111px; }
-  .hist { display: grid; grid-template-columns: 112px minmax(0, 1fr); border-right: 0; border-top: 1px solid var(--line); }
-  .hist .meta { padding: 10px 12px; border-bottom: 0; border-right: 1px solid var(--line); justify-content: center; }
-  .steps { flex-direction: row; overflow: auto hidden; padding: 14px 16px; }
-  .step { flex: 0 0 auto; }
-  .step [data-step] { width: 180px; }
-  .step.next { padding: 0 10px; }
 }
 @media (max-width: 600px) {
-  .table { --card-h: clamp(44px, min(calc((100dvh - 500px - var(--lock-h)) / 3), calc((100vw - 40px) / 7.4)), 120px); }
+  :root { --hist-w: 56px; } /* the slimmest rail: a step's card and its padding */
+  .table { --card-h: clamp(38px, min(calc((100dvh - 368px - var(--lock-h)) / 3), calc((100vw - var(--hist-w) - 40px) / 7.4)), 120px); }
   .mat { gap: 8px 6px; }
   .z { font-size: 10px; }
   .opp { padding: 8px 12px; gap: 8px; }
@@ -535,12 +528,13 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
   .turn { padding-right: 12px; }
   .ask.big { left: 12px; right: 12px; }
   .ask .q { min-width: 0; flex-basis: 100%; }
-  .hist { grid-template-columns: auto minmax(0, 1fr); }
-  .hist .meta { padding: 8px; }
-  .hist .meta :is(#stepInfo, .mh b) { display: none; }
+  .hist .meta { padding: 8px 4px; }
+  .hist .meta .mh b { font-size: 13px; }
+  .steps { padding: 4px; }
+  .step [data-step], .step:has(.rm) [data-step] { padding: 4px; }
+  .step .i, .step.next { font-size: 10px; }
+  .step .rm { top: -2px; right: -4px; } /* into the list's padding, off the card */
   .stepnav { flex-direction: column; }
-  .steps { padding: 14px 12px 12px; }
-  .step [data-step] { width: 156px; }
   .ask input[type=search] { width: 100%; }
 }
 @media (max-width: 600px) {
@@ -553,9 +547,14 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
   .sidelaunch { font-size: 0; gap: 0; padding: 0 12px; top: auto; bottom: 146px; transform: none; } /* the name stays for screen readers */
   .sidelaunch svg { width: 18px; height: 18px; color: var(--ink-2); }
   #showBtn { font-size: 0; gap: 0; }
-  .showing .app { grid-template-rows: 0 minmax(0, 1fr) auto; }
-  .showbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-  .showbar .cap { flex-basis: 100%; }
-  .showbar .ctl { width: 100%; justify-content: space-between; }
-  .showing .table { --card-h: clamp(44px, min(calc((100dvh - 420px - var(--lock-h)) / 3), calc((100vw - 40px) / 7.4)), 120px); }
+  /* Show on a phone: the controls keep the left rail, the caption takes a line across the top */
+  .showing .app, .showing .app.noside { --hist-w: 56px; grid-template-rows: 0 auto minmax(0, 1fr); grid-template-areas: "top top" "cap cap" "hist table"; }
+  .showing .showbar:not([hidden]) { display: contents; }
+  .showbar .cap { grid-area: cap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); align-items: center; }
+  .showbar .cap .t { font-size: 15px; }
+  .showbar .ctl { grid-area: hist; flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; padding: 10px 0; border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
+  .showbar .seg { flex-direction: column; }
+  .showbar #showExit { padding: 0 6px; }
+  .showbar .prog { position: fixed; z-index: 1; }
+  .showing .table { --card-h: clamp(38px, min(calc((100dvh - 340px - var(--lock-h)) / 3), calc((100vw - var(--hist-w) - 40px) / 7.4)), 120px); }
 }
