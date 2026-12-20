@@ -31,6 +31,10 @@ Needs `public/data/` (`npm run data`).
   brought in are kept). If the deck changed and an answer no longer fits, the line stops there and says so.
 - **Replay** (`mode:"replay"`) opens the Show view paused at the start: read-only stepping, play/pause, speed; its
   Close button posts `sim:close`.
+- **Free mode** (`mode:"free"`, for NoBinder's Decks tab outside a deck): `deck` and `format` are ignored; the
+  standalone Format and Deck pickers show (default Deck: every card). Save sends `combo` with `free: true` and
+  `banlist` (name), `adds: []`; NoBinder asks which deck to store it in. A `free` combo opened later from a deck keeps
+  its own deck and banlist, since its steps were made on them.
 - `locale` is accepted and ignored: the simulator is English only.
 - The "Source · AGPL" link (AGPL sec. 13) sits in the bottom-left corner in every mode.
 - No localStorage for combos (NoBinder stores them); view settings (search panel, auto position) still persist.
@@ -88,7 +92,7 @@ A separate Pages project (not NoBinder's), e.g. `nobinder-engine`, on this repo:
 
 The shared contract (NoBinder ⇄ engine) is kept in the coordinating sessions' notes as `sim-embed-contract.md`.
 In short: engine → parent `sim:ready`, `sim:loading {phase,pct}`, `sim:dirty {dirty}`, `sim:save {requestId,combo,adds}`,
-`sim:close`, `sim:error {code,message}`; parent → engine `sim:open {deck,format,combo,mode,locale,name}`,
+`sim:close`, `sim:error {code,message}`; parent → engine `sim:open {deck,format,combo,mode:"edit"|"replay"|"free",locale,name}`,
 `sim:saved {requestId,ok,message?}`. All carry `v: 1`. Combo = `{engine:"ocgcore", name, setup, log, hand, steps:[{card,act,text}],
 board:{m1..m5,emzL,emzR,s1..s5,fs → {card,pos}}, gy, banished, versus}`.
 

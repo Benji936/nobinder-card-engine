@@ -20,6 +20,7 @@ const thumb = cardThumb;
 // ---------- card data ----------
 let rows = new Map<number, Row>();
 let texts: Record<string, string[]> = {};
+let allBanlists: typeof banlists = [], defaultBanlist = "";
 let banlists: { format: string; name: string; cards: Record<string, number> }[] = [];
 const T = { MONSTER: 0x1, SPELL: 0x2, TRAP: 0x4, FUSION: 0x40, SYNCHRO: 0x2000, TOKEN: 0x4000, XYZ: 0x800000, LINK: 0x4000000, FIELD: 0x80000 };
 const EXTRA_T = T.FUSION | T.SYNCHRO | T.XYZ | T.LINK;
@@ -132,7 +133,7 @@ function busy(text: string | null) {
   s.textContent = s.title = text ?? (st ? `last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s · Deck ${st.deckSize.main.toLocaleString()}` : "");
 }
 // new combos (main.region set) only get cards released in the format's region; older ones keep their Deck so their steps replay
-const regionOf = () => (EMBED && embed.region ? embed.region : /\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
+const regionOf = () => (EMBED && !embed.free ? embed.region : /\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
 /** The format's region when the every-card Deck (and the every-monster Extra Deck) is filtered by it, and the card data (ot) leaves this card out. */
 const offRegion = (r: Row) => { const reg = work.setup.main.mode === "universal" && work.setup.main.region ? regionOf() : undefined; return reg && (!(r[3] & EXTRA_T) || work.setup.extra.mode === "all") && !(r[10] & (reg === "TCG" ? 2 : 1)) ? reg : null; };
 const effective = (s: SimSetup): SimSetup => ({ ...s, main: s.main.mode === "universal" && s.main.region ? { ...s.main, region: regionOf() } : s.main, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
@@ -387,7 +388,7 @@ function renderHand() {
   $("hand").classList.toggle("many", H.length > 7);
   $("hand").innerHTML = H.length
     ? H.map((c: any) => `<li>${cardBtn(c, `0.2.${c.sequence}`)}</li>`).join("")
-    : EMBED ? `<li class="empty">Your hand is empty. <button type="button" class="linkish" id="dealHand">Draw 5 from your deck</button>,<br>or add cards from the search on the right.</li>`
+    : EMBED && !embed.free ? `<li class="empty">Your hand is empty. <button type="button" class="linkish" id="dealHand">Draw 5 from your deck</button>,<br>or add cards from the search on the right.</li>`
     : `<li class="empty">Your hand is empty. Add cards from the search on the right,<br>or <button type="button" class="linkish" id="example">load an example hand</button>.</li>`;
 }
 
@@ -771,18 +772,20 @@ function renderSide() {
 }
 
 function renderTop() {
-  $("fmtName").textContent = EMBED ? `${embed.region} · ${banlistName ? "banlist from your deck" : "no banlist"}` : fmtLabel();
   const s = work.setup;
-  if (EMBED) {
-    $("deckName").textContent = embed.name || "Deck"; $("deckName").title = `Main Deck ${s.main.mode === "list" ? s.main.cards.length : 0} · Extra Deck ${s.extra.mode === "list" ? s.extra.cards.length : 0} (from NoBinder)`;
+  if (EMBED) $("embedName").textContent = embed.name || (embed.free ? "Combo simulator" : "Deck");
+  if (EMBED && !embed.free) {
+    $("fmtStaticName").textContent = embed.ownSetup ? fmtLabel() : `${embed.region} · ${banlistName ? "banlist from your deck" : "no banlist"}`;
+    $("embedName").title = `Main Deck ${s.main.mode === "list" ? s.main.cards.length : 0} · Extra Deck ${s.extra.mode === "list" ? s.extra.cards.length : 0} (from NoBinder)`;
     $("seed").textContent = String(s.seed);
     ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
     return;
   }
+  $("fmtName").textContent = fmtLabel();
   $("deckName").textContent = $("deckBtn").title = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}${s.main.refill ? " (1 in, refilled)" : ""}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
   $("seed").textContent = String(s.seed);
   ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
-  $("combosBtn").textContent = `My combos (${combos.length})`;
+  if (!EMBED) $("combosBtn").textContent = `My combos (${combos.length})`;
 }
 
 // ---------- effects that need Extra Deck monsters the duel doesn't hold ----------
@@ -1376,7 +1379,7 @@ document.addEventListener("error", (e) => {
 // ---------- embedded in NoBinder (embed.html, contract: docs/INTEGRATION.md) ----------
 const embed = {
   bridge: null as Bridge | null, region: "TCG" as "TCG" | "OCG", name: "", main: [] as number[], extra: [] as number[],
-  replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "",
+  free: false, ownSetup: false, replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "",
   loaded() { this.ready = true; if (this.opening) { const m = this.opening; this.opening = null; embedOpen(m); } },
 };
 const snap = () => JSON.stringify([work.setup, work.log]);
@@ -1403,22 +1406,30 @@ function embedStart() {
 }
 const ids = (x: unknown) => (Array.isArray(x) ? x.filter((c) => Number.isInteger(c) && c > 0) : []) as number[];
 async function embedOpen(m: any) {
-  const deck = { main: ids(m.deck?.main), extra: ids(m.deck?.extra) };
+  const free = m.mode === "free";
+  const deck = free ? { main: [], extra: [] } : { main: ids(m.deck?.main), extra: ids(m.deck?.extra) };
   const unknown = [...new Set([...deck.main, ...deck.extra].filter((c) => !rows.has(c)))];
   if (unknown.length) { embedFail("UNKNOWN_CARD", `The engine has no data for card(s) ${unknown.join(", ")}.`); return; }
   if (show) { show = null; document.body.classList.remove("showing"); $("showbar").hidden = true; }
   embed.region = m.format?.region === "OCG" ? "OCG" : "TCG"; embed.name = String(m.name ?? "");
-  embed.main = deck.main; embed.extra = deck.extra; embed.replay = m.mode === "replay"; embed.baseline = ""; embed.dirty = false;
+  embed.ownSetup = !free && m.combo?.free === true;
+  embed.main = deck.main; embed.extra = deck.extra; embed.free = free; embed.replay = m.mode === "replay";
+  document.body.classList.toggle("free", free); embed.baseline = ""; embed.dirty = false;
   document.body.classList.toggle("replay", embed.replay);
   $("showExit").textContent = embed.replay ? "Close" : "Exit";
   const cards = m.format?.banlist && typeof m.format.banlist === "object" ? m.format.banlist as Record<string, number> : null;
-  banlists = cards ? [{ format: embed.region, name: `${embed.region} (NoBinder)`, cards }] : []; banlistName = cards ? banlists[0].name : "";
   const c = m.combo && typeof m.combo === "object" && m.combo.setup ? m.combo : null;
+  // a combo made in free mode keeps its own deck and banlist wherever it is opened: its steps were made on them
+  const own = free || c?.free === true;
+  if (own) { banlists = allBanlists; banlistName = c?.free && typeof c.banlist === "string" && allBanlists.some((b) => b.name === c.banlist) ? c.banlist : defaultBanlist; }
+  else { banlists = cards ? [{ format: embed.region, name: `${embed.region} (NoBinder)`, cards }] : []; banlistName = cards ? banlists[0].name : ""; }
   const setup: SimSetup = c ? structuredClone(c.setup) : { ...newSetup(), hand: [] };
   // the deck is NoBinder's: the combo replays on the deck as it is now (Extra Deck monsters the combo brought in stay)
-  setup.main = { mode: "list", cards: [...deck.main] };
-  const pulled = setup.extra.mode === "list" ? setup.extra.cards.filter((x) => !deck.extra.includes(x)) : [];
-  setup.extra = { mode: "list", cards: [...deck.extra, ...pulled], fusions: false };
+  if (!own) {
+    setup.main = { mode: "list", cards: [...deck.main] };
+    const pulled = setup.extra.mode === "list" ? setup.extra.cards.filter((x) => !deck.extra.includes(x)) : [];
+    setup.extra = { mode: "list", cards: [...deck.extra, ...pulled], fusions: false };
+  }
   work = { id: "work", name: c ? String(c.name ?? m.name ?? "") : "", setup, log: c && Array.isArray(c.log) ? structuredClone(c.log) : [], updated: Date.now() };
   viewAt = null; st = null; fullSteps = [];
   embed.bridge?.post({ type: "sim:loading", phase: "deck", pct: 50 });
@@ -1433,6 +1444,7 @@ async function embedCombo(name: string) {
   const steps = fullSteps.length ? fullSteps : st.steps, gs = groups(steps), P = st.board.players[0], o = work.setup.opponent;
   const out: ComboStep[] = gs.slice(1).map((g) => { const l = answerLabel(steps[g.start]); return { card: l.card ?? null, act: actOf(steps.slice(g.start, g.end + 1)), text: l.text }; });
   return {
+    ...(embed.free || embed.ownSetup ? { free: true, banlist: banlistName } : {}),
     engine: "ocgcore", name, setup: structuredClone(work.setup), log: structuredClone(work.log), hand: [...work.setup.hand], steps: out,
     board: zonesOf(P), gy: P.grave.map((c: any) => c.code), banished: P.banished.map((c: any) => c.code), versus: [...o.field.map((p) => p.code), ...o.activate],
   };
@@ -1445,8 +1457,8 @@ function embedOutside(): [number, number, boolean][] {
   return [...n].map(([c, k]) => [c, k, !!(typ(c) & EXTRA_T)]);
 }
 function embedSavePop() {
-  const outside = embedOutside();
-  openPop(`<h3>Save combo</h3><p>Saves your hand, the opponent's cards and all ${work.log.length} answers to this deck in NoBinder.</p>
+  const outside = embed.free || embed.ownSetup ? [] : embedOutside();
+  openPop(`<h3>Save combo</h3><p>Saves your hand, the opponent's cards and all ${work.log.length} answers ${embed.free ? "to one of your decks in NoBinder: you pick the deck next" : "to this deck in NoBinder"}.</p>
     <label for="cname">Name</label><input id="cname" type="text" value="${esc(work.name || embed.name || "Combo")}">
     ${outside.length ? `<span class="lbl">Cards from outside your deck</span><p class="small muted">Tick the ones to add to your deck list.</p><ul class="savepick">${outside.map(([c, k, x]) => `<li><label><input type="checkbox" data-addcard="${c}" data-n="${k}">${img(c, 22, 32)}<span>${esc(nm(c))}${k > 1 ? ` ×${k}` : ""}</span></label><span class="small muted">+ ${x ? "Extra" : "Main"}</span></li>`).join("")}</ul>` : ""}
     <p class="err" id="saveErr" role="alert"></p>
@@ -1471,7 +1483,7 @@ async function embedSave() {
   try {
     [r, t, bl] = await Promise.all([fetch("data/cards.json").then((x) => x.json()), fetch("data/texts.json").then((x) => x.json()), fetch("data/banlists.json").then((x) => (x.ok ? x.json() : [])).catch(() => [])]);
   } catch (e) { embedFail("DATA", `Card data failed to load: ${e}`); throw e; }
-  rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl;
+  rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl; allBanlists = bl; defaultBanlist = banlistName;
   if (EMBED) { setSide(ui.side, false); renderAutoPos(); embed.loaded(); return; }
   load();
   setSide(ui.side, false); renderAutoPos();

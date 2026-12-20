@@ -20,6 +20,7 @@
   <label>Engine origin <input id="engineOrigin" size="26"></label>
   <button id="load">Load the simulator</button>
   <button id="openNew" disabled>sim:open (new combo)</button>
+  <button id="openFree" disabled>sim:open (free, no deck)</button>
   <button id="openSaved" disabled>sim:open (last saved, edit)</button>
   <button id="replaySaved" disabled>sim:open (last saved, replay)</button>
   <label><input type="checkbox" id="refuse"> refuse the next save</label>
@@ -52,7 +53,7 @@
     if (ev.origin !== engineOrigin || ev.source !== frame.contentWindow) return; // only our engine
     const m = ev.data;
     if (m?.v !== 1) return;
-    if (m.type === "sim:ready") { log("← sim:ready"); document.querySelectorAll("button[id^=open], #replaySaved").forEach((b) => (b.disabled = b.id !== "openNew" && !saved)); open(null, "edit"); return; }
+    if (m.type === "sim:ready") { log("← sim:ready"); document.querySelectorAll("button[id^=open], #replaySaved").forEach((b) => (b.disabled = !["openNew", "openFree"].includes(b.id) && !saved)); open(null, "edit"); return; }
     if (m.type === "sim:loading") { log(`← sim:loading ${m.phase} ${m.pct}%`); return; }
     if (m.type === "sim:dirty") { document.getElementById("dirty").textContent = m.dirty ? "● unsaved changes" : ""; log(`← sim:dirty ${m.dirty}`); return; }
     if (m.type === "sim:save") {
@@ -75,6 +76,8 @@
     frame.src = `${engineOrigin}/embed.html`;
   };
   document.getElementById("openNew").onclick = () => open(null, "edit");
+  // free mode: no deck; NoBinder asks which deck to save into (the combo then carries free: true)
+  document.getElementById("openFree").onclick = () => { frame.hidden = false; send({ type: "sim:open", mode: "free", combo: null, locale: "en", name: "" }); };
   document.getElementById("openSaved").onclick = () => { frame.hidden = false; open(saved, "edit"); };
   document.getElementById("replaySaved").onclick = () => { frame.hidden = false; open(saved, "replay"); };
 </script>

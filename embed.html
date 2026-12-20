@@ -12,8 +12,10 @@
   /* embedded in NoBinder: the deck and format are NoBinder's, so they are labels, not pickers */
   .chip.static { cursor: default; }
   .chip.static:hover { border-color: var(--line); background: var(--panel-2); }
-  .brand #deckName { color: inherit; font-weight: 700; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
-  @media (max-width: 1280px) { .brand span#deckName { display: inline-block; } }
+  .brand #embedName { color: inherit; font-weight: 700; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
+  @media (max-width: 1280px) { .brand span#embedName { display: inline-block; } }
+  /* free mode (sim:open mode "free", no deck): the standalone format and deck pickers instead of the labels */
+  body:not(.free) :is(#fmtBtn, #deckBtn), body.free #fmtStatic { display: none; }
   body.replay :is(#saveBtn, #undo, #restart, #seedBtn, #autoPos) { display: none; }
   .savepick { list-style: none; margin: 6px 0 0; padding: 0; max-height: 180px; overflow: auto; }
   .savepick li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
@@ -27,8 +29,10 @@
 <div class="app">
   <header class="top">
     <button type="button" class="btn" id="closeBtn" title="Back to the deck (Esc in the deck builder)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>Back</button>
-    <div class="brand"><span id="deckName">…</span></div>
-    <span class="chip static" title="The format comes from your deck in NoBinder"><span class="k">Format</span><b id="fmtName">…</b></span>
+    <div class="brand"><span id="embedName">…</span></div>
+    <span class="chip static" id="fmtStatic" title="The format comes from your deck in NoBinder"><span class="k">Format</span><b id="fmtStaticName">…</b></span>
+    <button type="button" class="chip" id="fmtBtn" aria-haspopup="dialog"><span class="k">Format</span><b id="fmtName">…</b></button>
+    <button type="button" class="chip" id="deckBtn" aria-haspopup="dialog"><span class="k">Deck</span><b id="deckName">…</b></button>
     <button type="button" class="chip" id="seedBtn" title="New shuffle: replays your steps on a new seed"><span class="k">Seed</span><b id="seed">1</b>
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/></svg></button>
     <button type="button" class="chip" id="autoPos" aria-pressed="false" title="Auto: Special Summons are placed face-up in Attack Position (Defense when Attack isn't allowed) without asking. Normal Summons still ask."><span class="k">Summon<span class="k-long"> position</span></span><b id="autoPosVal">Ask</b></button>
