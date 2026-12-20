@@ -56,7 +56,14 @@ Needs `public/data/` (`npm run data`).
 `sandbox="allow-scripts allow-same-origin allow-popups allow-modals"`: scripts and the worker, Cache Storage (same
 origin is the engine's, not NoBinder's), the Source link opens a new tab, and "Restart turn" uses `confirm()`.
 
-### Deploy (Cloudflare Pages) — config only, nothing created yet
+### Deploy (Cloudflare Pages)
+
+Deployed for NoBinder's preview (2026-12-20): Pages project `nobinder-engine` (production branch `main`), at
+`https://nobinder-engine.pages.dev` (`/embed.html` redirects to `/embed`). It was uploaded with
+`npm run build && npx wrangler pages deploy dist --project-name=nobinder-engine --branch=main` from
+`claude/sim-embed-e83af5` @ 2845f89. It has no Git connection and no custom domain. NoBinder's `nobinderapp` project has
+`VITE_ENGINE_ORIGIN=https://nobinder-engine.pages.dev` in its **preview** environment only.
+
 
 A separate Pages project (not NoBinder's), e.g. `nobinder-engine`, on this repo:
 
