@@ -36,3 +36,19 @@ test("a lock counts: Vanity's Fiend on the opponent's field leaves nothing to su
   assert.deepEqual(extraSummons(env, su, log, at(su)), []);
   s?.destroy(); s = null;
 });
+
+test("a chain window the pulled-in monsters open is passed: Yummy★Snatchy + Cooky☆Yummy reach the ★Yummy Way Synchros", () => {
+  // Normal Summon Cupsy☆Yummy, Link Summon Yummy★Snatchy with it, Special Summon Cooky☆Yummy (it needs a Link-1). With every
+  // Synchro pulled in, Snatchy's Quick Effect ("Synchro Summon using monsters you control") can chain to that summon.
+  const su = setup({ hand: [id("Cupsy☆Yummy"), id("Cooky☆Yummy")], main: { mode: "universal", copies: 3, region: "TCG", refill: true }, extra: { mode: "list", cards: [], fusions: true } });
+  const log: LogEntry[] = [
+    { answer: { t: "idle", action: "summon", index: 0 }, sig: "" }, { answer: { t: "places", places: [{ player: 0, location: 4, sequence: 2 }] }, sig: "" },
+    { answer: { t: "yesno", yes: false }, sig: "", extra: [id("Yummy★Snatchy")] }, { answer: { t: "idle", action: "spsummon", index: 0 }, sig: "" },
+    { answer: { t: "index", index: 0 }, sig: "" }, { answer: { t: "places", places: [{ player: 0, location: 4, sequence: 5 }] }, sig: "" },
+    { answer: { t: "yesno", yes: false }, sig: "" }, { answer: { t: "idle", action: "spsummon", index: 0 }, sig: "" },
+    { answer: { t: "places", places: [{ player: 0, location: 4, sequence: 2 }] }, sig: "" }, { answer: { t: "position", position: 1 }, sig: "" },
+  ];
+  const r = extraSummons(env, su, log, at(su));
+  assert.ok(r.includes(id("Cooky★Yummy Way")) && r.includes(id("Lollipo★Yummy Way")), `Yummy Way Synchros missing from ${r.length} results`);
+  s?.destroy(); s = null;
+});
