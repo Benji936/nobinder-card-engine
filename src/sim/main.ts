@@ -1385,7 +1385,7 @@ function embedDirty() {
   const d = snap() !== embed.baseline;
   if (d !== embed.dirty) { embed.dirty = d; embed.bridge?.post({ type: "sim:dirty", dirty: d }); }
 }
-function embedFail(code: string, message: string) { if (EMBED) { embed.bridge?.post({ type: "sim:error", code, message }); lastError = message; render(); } }
+function embedFail(code: string, message: string) { if (EMBED) { console.warn(`[engine] ${code}: ${message}`); embed.bridge?.post({ type: "sim:error", code, message }); lastError = message; render(); } }
 function embedClose() { embed.bridge?.post({ type: "sim:close" }); }
 function embedStart() {
   const allowed = parseOrigins(import.meta.env.VITE_ALLOWED_ORIGINS, "http://localhost:5173,http://localhost:5176");
