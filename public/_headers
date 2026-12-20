@@ -4,7 +4,7 @@
 # No COOP/COEP: the wasm build is single-threaded (no SharedArrayBuffer), so the worker needs no cross-origin isolation,
 # and COEP would block the card images from NoBinder's R2 bucket.
 /*
-  Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://preview.nobinder.pages.dev https://claude-engine-iframe-host-8d.nobinderapp.pages.dev http://localhost:5173
+  Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://preview.nobinder.pages.dev https://claude-engine-iframe-host-8d.nobinderapp.pages.dev https://claude-engine-iframe-host-8d.nobinder.pages.dev http://localhost:5173
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Cross-Origin-Resource-Policy: same-origin
