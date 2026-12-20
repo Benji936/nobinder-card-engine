@@ -7,6 +7,7 @@ import { SimSession, type Answer, type LogEntry, type SimSetup } from "../engine
 import { extraEffects, extraSummons, stubProcedures } from "../engine/extrafx.ts";
 import { History, heapOf } from "../engine/history.ts";
 import { remap, type Want } from "../engine/remap.ts";
+import { loadScripts } from "../scripts-data.ts";
 
 const DATA = `${import.meta.env.BASE_URL}data/`;
 let env: EngineEnv | null = null;
@@ -18,7 +19,7 @@ async function init(): Promise<EngineEnv> {
   const cache = await caches.open(`nbce-${version.build}-${version["ocgcore-wasm"].slice(0, 12)}`);
   const json = async (url: string) => { let r = await cache.match(url); if (!r) { r = await fetch(url); await cache.put(url, r.clone()); } return r.json(); };
   const [rows, scripts, wasm] = await Promise.all([
-    json(`${DATA}cards.json`), json(`${DATA}scripts.json`) as Promise<Record<string, string>>,
+    json(`${DATA}cards.json`), loadScripts(version, DATA, json),
     (async () => { let r = await cache.match(wasmUrl); if (!r) { r = await fetch(wasmUrl); await cache.put(wasmUrl, r.clone()); } return r.arrayBuffer(); })(),
   ]);
   const env = await loadEngine(wasm, new CardDB(rows), (n) => scripts[n] ?? null);

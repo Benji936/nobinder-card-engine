@@ -5,6 +5,7 @@
     { "name": "external", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:external"], "port": 5174 },
     { "name": "embed", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:embed"], "port": 5175 },
     { "name": "embed-host", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:embed-host"], "port": 5176 },
+    { "name": "dist-preview", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "preview", "--port", "5177", "--strictPort"], "port": 5177 },
     { "name": "mockups", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "mockups", "--port", "5181", "--strictPort"], "port": 5181 }
   ]
 }

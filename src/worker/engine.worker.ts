@@ -5,6 +5,7 @@ import { CardDB, loadEngine, type EngineEnv } from "../engine/core.ts";
 import { dispatch, validateRequest, PROTOCOL, PROTOCOL_VERSION, type Context } from "../protocol.ts";
 import { idbGet, idbPut } from "../cache.ts";
 import { ENGINE_REV } from "../api.ts";
+import { loadScripts } from "../scripts-data.ts";
 
 const DATA = `${import.meta.env.BASE_URL}data/`; // worker URLs resolve against the worker script, not the page
 let ctx: Context | null = null;
@@ -26,7 +27,7 @@ async function init(): Promise<Context> {
   const cache = await caches.open(key);
   const [rows, scripts, wasm, index] = await Promise.all([
     cachedJson(cache, `${DATA}cards.json`),
-    cachedJson(cache, `${DATA}scripts.json`) as Promise<Record<string, string>>,
+    loadScripts(version, DATA, (u) => cachedJson(cache, u)),
     (async () => { let r = await cache.match(wasmUrl); if (!r) { r = await fetch(wasmUrl); await cache.put(wasmUrl, r.clone()); } return r.arrayBuffer(); })(),
     fetch(`${DATA}relations.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);

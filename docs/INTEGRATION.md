@@ -65,12 +65,15 @@ A separate Pages project (not NoBinder's), e.g. `nobinder-engine`, on this repo:
   `wrangler pages deploy dist` rather than Pages' own build.
 - Env: `VITE_ALLOWED_ORIGINS` is read from `.env.production`; override it in the project's environment if needed.
 - Headers: `public/_headers` (copied to `dist/`):
-  `Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://preview.nobinder.pages.dev http://localhost:5173`,
+  `Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://preview.nobinder.pages.dev https://claude-engine-iframe-host-8d.nobinderapp.pages.dev http://localhost:5173`,
   plus `nosniff`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, long cache for `/assets/*`.
   No COOP/COEP: the wasm build is single-threaded (no SharedArrayBuffer) so the worker needs no cross-origin isolation,
   and COEP would block the card images from NoBinder's R2 bucket. Keep this list and `VITE_ALLOWED_ORIGINS` in step.
-- **Blocker:** `data/scripts.json` is ~34 MB and Cloudflare Pages refuses files over 25 MiB. It must be split (e.g. by
-  card-id range) or served from R2 before a deploy can succeed.
+- `data/scripts.json` (~34 MB) is over Cloudflare Pages' 25 MiB file limit: `npm run build` splits it into
+  `data/scripts-N.json` parts under 20 MiB, listed in `data/version.json` (`scriptParts`); the workers merge them
+  (`src/scripts-data.ts`). Dev still serves the whole file.
+- PR #211's branch preview (`https://claude-engine-iframe-host-8d.nobinderapp.pages.dev`) is allowlisted by its branch
+  alias; per-commit hash hosts (`<hash>.nobinderapp.pages.dev`) are not, since the postMessage allowlist is exact.
 - Needs the owner's yes: creating the Pages project (and a custom domain such as `engine.nobinder.com`, then
   `VITE_ENGINE_ORIGIN` on NoBinder's side).
 
