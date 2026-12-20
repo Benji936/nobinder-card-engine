@@ -5,7 +5,10 @@ import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, forward, play, rewind } from "./anim.ts";
 import { wantOf } from "../engine/remap.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
+import { actOf, connect, outsideCards, parseOrigins, zonesOf, type Bridge, type ComboStep } from "./embed.ts";
 installThumbFallback();
+/** embed.html: NoBinder's deck in a cross-origin iframe (src/sim/embed.ts). The deck and format are locked, saves go to the parent. */
+const EMBED = document.body.hasAttribute("data-embed");
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
 interface Combo { id: string; name: string; setup: SimSetup; log: LogEntry[]; updated: number }
@@ -91,7 +94,7 @@ let picks: number[] = [];
 let lastError = "";
 let targets = new Map<string, any>();
 
-function save() { localStorage.setItem(STORE, JSON.stringify({ work, combos, banlistName })); }
+function save() { if (EMBED) { embedDirty(); return; } localStorage.setItem(STORE, JSON.stringify({ work, combos, banlistName })); }
 // view settings, apart from the combos: the search panel open or not, positions picked for you
 const UI = "nbsim.ui";
 let ui = { side: true, autoPos: false };
@@ -129,7 +132,7 @@ function busy(text: string | null) {
   s.textContent = s.title = text ?? (st ? `last step ${(st.timing.lastStepMs / 1000).toFixed(1)} s · Deck ${st.deckSize.main.toLocaleString()}` : "");
 }
 // new combos (main.region set) only get cards released in the format's region; older ones keep their Deck so their steps replay
-const regionOf = () => (/\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
+const regionOf = () => (EMBED && embed.region ? embed.region : /\bOCG\b/.test(banlistName) ? "OCG" : /Worlds/.test(banlistName) ? undefined : "TCG") as "TCG" | "OCG" | undefined;
 /** The format's region when the every-card Deck (and the every-monster Extra Deck) is filtered by it, and the card data (ot) leaves this card out. */
 const offRegion = (r: Row) => { const reg = work.setup.main.mode === "universal" && work.setup.main.region ? regionOf() : undefined; return reg && (!(r[3] & EXTRA_T) || work.setup.extra.mode === "all") && !(r[10] & (reg === "TCG" ? 2 : 1)) ? reg : null; };
 const effective = (s: SimSetup): SimSetup => ({ ...s, main: s.main.mode === "universal" && s.main.region ? { ...s.main, region: regionOf() } : s.main, banlist: banlists.find((b) => b.name === banlistName)?.cards ?? null });
@@ -384,6 +387,7 @@ function renderHand() {
   $("hand").classList.toggle("many", H.length > 7);
   $("hand").innerHTML = H.length
     ? H.map((c: any) => `<li>${cardBtn(c, `0.2.${c.sequence}`)}</li>`).join("")
+    : EMBED ? `<li class="empty">Your hand is empty. <button type="button" class="linkish" id="dealHand">Draw 5 from your deck</button>,<br>or add cards from the search on the right.</li>`
     : `<li class="empty">Your hand is empty. Add cards from the search on the right,<br>or <button type="button" class="linkish" id="example">load an example hand</button>.</li>`;
 }
 
@@ -717,7 +721,7 @@ async function showStart() {
   renderShow(); $("showPlay").focus(); showTick();
 }
 async function showEnd() {
-  if (!show) return;
+  if (!show || embed.replay) return;
   const back = show.back; clearTimeout(show.timer); show = null;
   await untilIdle();
   document.body.classList.remove("showing"); $("showbar").hidden = true;
@@ -767,8 +771,14 @@ function renderSide() {
 }
 
 function renderTop() {
-  $("fmtName").textContent = fmtLabel();
+  $("fmtName").textContent = EMBED ? `${embed.region} · ${banlistName ? "banlist from your deck" : "no banlist"}` : fmtLabel();
   const s = work.setup;
+  if (EMBED) {
+    $("deckName").textContent = embed.name || "Deck"; $("deckName").title = `Main Deck ${s.main.mode === "list" ? s.main.cards.length : 0} · Extra Deck ${s.extra.mode === "list" ? s.extra.cards.length : 0} (from NoBinder)`;
+    $("seed").textContent = String(s.seed);
+    ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
+    return;
+  }
   $("deckName").textContent = $("deckBtn").title = `${s.main.mode === "universal" ? `Every card ×${s.main.copies}${s.main.refill ? " (1 in, refilled)" : ""}` : `My deck (${s.main.cards.length})`} · Extra ${s.extra.mode === "all" ? "all" : `${s.extra.cards.length}${s.extra.fusions ? " + Fusions" : ""}`}`;
   $("seed").textContent = String(s.seed);
   ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
@@ -1186,12 +1196,13 @@ document.addEventListener("click", async (e) => {
   if (!t.closest(".menu") && !b?.matches("[data-card],[data-pile]")) closeMenu();
   if (pileLoc != null && !t.closest("#dlg,.menu,[data-pile]")) closePile(); // the backdrop closes the pile viewer
   if (!t.closest(".pop") && !t.closest("#fmtBtn,#deckBtn,#addOpp,#saveBtn,#combosBtn")) closePop();
+  if (EMBED && embed.replay && !show) return; // read-only until Show is up
   if (!b || b.disabled) return;
   if (show) {
     if (b.id === "showPlay") showPlay(!show.playing);
     else if (b.id === "showPrev" || b.id === "showNext") await showStep(b.id === "showPrev" ? -1 : 1);
     else if (b.dataset.speed) { showSpeed = +b.dataset.speed; renderShow(); showTick(); }
-    else if (b.id === "showExit") await showEnd();
+    else if (b.id === "showExit") { if (embed.replay) embedClose(); else await showEnd(); }
     return;
   }
   if (b.id === "showBtn") { await showStart(); return; }
@@ -1226,7 +1237,10 @@ document.addEventListener("click", async (e) => {
   if (b.id === "fmtBtn") return fmtPop();
   if (b.id === "deckBtn") return deckPop();
   if (b.id === "addOpp") return oppPop();
-  if (b.id === "saveBtn") return savePop();
+  if (b.id === "saveBtn") return EMBED ? embedSavePop() : savePop();
+  if (b.id === "closeBtn") { embedClose(); return; }
+  if (b.id === "saveEmbed") { await embedSave(); return; }
+  if (b.id === "dealHand") { const d = [...embed.main].sort(() => Math.random() - 0.5).slice(0, 5); await changeSetup((s) => { s.hand = d; }, "Drawing 5…"); return; }
   if (b.id === "combosBtn") return combosPop();
   if (b.id === "seedBtn") { await changeSetup((s) => { s.seed = 1 + Math.floor(Math.random() * 99999); }, "New shuffle: replaying your steps…"); return; }
   if (b.id === "undo") { await undo(); return; }
@@ -1359,11 +1373,106 @@ document.addEventListener("error", (e) => {
   t.replaceWith(ph);
 }, true);
 
+// ---------- embedded in NoBinder (embed.html, contract: docs/INTEGRATION.md) ----------
+const embed = {
+  bridge: null as Bridge | null, region: "TCG" as "TCG" | "OCG", name: "", main: [] as number[], extra: [] as number[],
+  replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "",
+  loaded() { this.ready = true; if (this.opening) { const m = this.opening; this.opening = null; embedOpen(m); } },
+};
+const snap = () => JSON.stringify([work.setup, work.log]);
+function embedDirty() {
+  if (!embed.baseline) return;
+  const d = snap() !== embed.baseline;
+  if (d !== embed.dirty) { embed.dirty = d; embed.bridge?.post({ type: "sim:dirty", dirty: d }); }
+}
+function embedFail(code: string, message: string) { if (EMBED) { embed.bridge?.post({ type: "sim:error", code, message }); lastError = message; render(); } }
+function embedClose() { embed.bridge?.post({ type: "sim:close" }); }
+function embedStart() {
+  const allowed = parseOrigins(import.meta.env.VITE_ALLOWED_ORIGINS, "http://localhost:5173,http://localhost:5176");
+  embed.bridge = connect(allowed, (m) => {
+    if (m.type === "sim:open") { if (embed.ready) embedOpen(m); else embed.opening = m; }
+    else if (m.type === "sim:saved" && m.requestId === embed.saving) {
+      embed.saving = "";
+      if (m.ok) { embed.baseline = snap(); embedDirty(); closePop(); toast("Combo saved"); }
+      else { const e = document.getElementById("saveErr"); if (e) e.textContent = String(m.message ?? "NoBinder couldn't save the combo."); else toast(String(m.message ?? "Not saved")); const sb = document.getElementById("saveEmbed") as HTMLButtonElement | null; if (sb) sb.disabled = false; }
+    }
+  });
+  if (!embed.bridge) { lastError = "This page runs inside NoBinder's deck builder."; return; }
+  embed.bridge.post({ type: "sim:ready" });
+  embed.bridge.post({ type: "sim:loading", phase: "engine", pct: 0 });
+}
+const ids = (x: unknown) => (Array.isArray(x) ? x.filter((c) => Number.isInteger(c) && c > 0) : []) as number[];
+async function embedOpen(m: any) {
+  const deck = { main: ids(m.deck?.main), extra: ids(m.deck?.extra) };
+  const unknown = [...new Set([...deck.main, ...deck.extra].filter((c) => !rows.has(c)))];
+  if (unknown.length) { embedFail("UNKNOWN_CARD", `The engine has no data for card(s) ${unknown.join(", ")}.`); return; }
+  if (show) { show = null; document.body.classList.remove("showing"); $("showbar").hidden = true; }
+  embed.region = m.format?.region === "OCG" ? "OCG" : "TCG"; embed.name = String(m.name ?? "");
+  embed.main = deck.main; embed.extra = deck.extra; embed.replay = m.mode === "replay"; embed.baseline = ""; embed.dirty = false;
+  document.body.classList.toggle("replay", embed.replay);
+  $("showExit").textContent = embed.replay ? "Close" : "Exit";
+  const cards = m.format?.banlist && typeof m.format.banlist === "object" ? m.format.banlist as Record<string, number> : null;
+  banlists = cards ? [{ format: embed.region, name: `${embed.region} (NoBinder)`, cards }] : []; banlistName = cards ? banlists[0].name : "";
+  const c = m.combo && typeof m.combo === "object" && m.combo.setup ? m.combo : null;
+  const setup: SimSetup = c ? structuredClone(c.setup) : { ...newSetup(), hand: [] };
+  // the deck is NoBinder's: the combo replays on the deck as it is now (Extra Deck monsters the combo brought in stay)
+  setup.main = { mode: "list", cards: [...deck.main] };
+  const pulled = setup.extra.mode === "list" ? setup.extra.cards.filter((x) => !deck.extra.includes(x)) : [];
+  setup.extra = { mode: "list", cards: [...deck.extra, ...pulled], fusions: false };
+  work = { id: "work", name: c ? String(c.name ?? m.name ?? "") : "", setup, log: c && Array.isArray(c.log) ? structuredClone(c.log) : [], updated: Date.now() };
+  viewAt = null; st = null; fullSteps = [];
+  embed.bridge?.post({ type: "sim:loading", phase: "deck", pct: 50 });
+  await rebuild(c ? `Replaying ${work.name || "the combo"}…` : "Building the duel…");
+  if (!st) { embedFail("ENGINE", lastError || "The engine failed to start."); return; }
+  embed.baseline = snap(); embed.bridge?.post({ type: "sim:loading", phase: "deck", pct: 100 });
+  if (embed.replay) { await showStart(); showPlay(false); }
+}
+/** The Combo NoBinder stores: the engine's own setup and log (replayed on open), plus a readable summary of the end board. */
+async function embedCombo(name: string) {
+  if (viewAt != null) { viewAt = null; await rebuild("Going to the latest step…"); }
+  const steps = fullSteps.length ? fullSteps : st.steps, gs = groups(steps), P = st.board.players[0], o = work.setup.opponent;
+  const out: ComboStep[] = gs.slice(1).map((g) => { const l = answerLabel(steps[g.start]); return { card: l.card ?? null, act: actOf(steps.slice(g.start, g.end + 1)), text: l.text }; });
+  return {
+    engine: "ocgcore", name, setup: structuredClone(work.setup), log: structuredClone(work.log), hand: [...work.setup.hand], steps: out,
+    board: zonesOf(P), gy: P.grave.map((c: any) => c.code), banished: P.banished.map((c: any) => c.code), versus: [...o.field.map((p) => p.code), ...o.activate],
+  };
+}
+/** Copies the combo uses beyond the deck: [code, copies, is it an Extra Deck monster]. */
+function embedOutside(): [number, number, boolean][] {
+  const extraIn = [...(work.setup.extra.mode === "list" ? work.setup.extra.cards : []), ...work.log.flatMap((l) => l.extra ?? [])];
+  const out = [...outsideCards(addedCodes(), embed.main), ...outsideCards(extraIn, embed.extra)], n = new Map<number, number>();
+  for (const c of out) n.set(c, (n.get(c) ?? 0) + 1);
+  return [...n].map(([c, k]) => [c, k, !!(typ(c) & EXTRA_T)]);
+}
+function embedSavePop() {
+  const outside = embedOutside();
+  openPop(`<h3>Save combo</h3><p>Saves your hand, the opponent's cards and all ${work.log.length} answers to this deck in NoBinder.</p>
+    <label for="cname">Name</label><input id="cname" type="text" value="${esc(work.name || embed.name || "Combo")}">
+    ${outside.length ? `<span class="lbl">Cards from outside your deck</span><p class="small muted">Tick the ones to add to your deck list.</p><ul class="savepick">${outside.map(([c, k, x]) => `<li><label><input type="checkbox" data-addcard="${c}" data-n="${k}">${img(c, 22, 32)}<span>${esc(nm(c))}${k > 1 ? ` ×${k}` : ""}</span></label><span class="small muted">+ ${x ? "Extra" : "Main"}</span></li>`).join("")}</ul>` : ""}
+    <p class="err" id="saveErr" role="alert"></p>
+    <div class="row"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn gold" id="saveEmbed">Save combo</button></div>`, $("saveBtn"));
+}
+async function embedSave() {
+  if (!embed.bridge || embed.saving) return;
+  const name = ($("cname") as HTMLInputElement).value.trim() || embed.name || "Combo";
+  const adds = [...document.querySelectorAll<HTMLInputElement>("[data-addcard]:checked")].flatMap((x) => Array(+x.dataset.n!).fill(+x.dataset.addcard!));
+  ($("saveEmbed") as HTMLButtonElement).disabled = true;
+  work.name = name;
+  const combo = await embedCombo(name);
+  embed.saving = `save-${Date.now().toString(36)}`;
+  embed.bridge.post({ type: "sim:save", requestId: embed.saving, combo, adds });
+}
+
 // ---------- boot ----------
 (async () => {
   busy("Loading cards…");
-  const [r, t, bl] = await Promise.all([fetch("data/cards.json").then((x) => x.json()), fetch("data/texts.json").then((x) => x.json()), fetch("data/banlists.json").then((x) => (x.ok ? x.json() : [])).catch(() => [])]);
+  if (EMBED) embedStart();
+  let r: unknown, t: any, bl: any;
+  try {
+    [r, t, bl] = await Promise.all([fetch("data/cards.json").then((x) => x.json()), fetch("data/texts.json").then((x) => x.json()), fetch("data/banlists.json").then((x) => (x.ok ? x.json() : [])).catch(() => [])]);
+  } catch (e) { embedFail("DATA", `Card data failed to load: ${e}`); throw e; }
   rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl;
+  if (EMBED) { setSide(ui.side, false); renderAutoPos(); embed.loaded(); return; }
   load();
   setSide(ui.side, false); renderAutoPos();
   if (banlistName && !banlists.some((b) => b.name === banlistName)) banlistName = banlists[0]?.name ?? "";

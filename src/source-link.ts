@@ -9,5 +9,6 @@ a.rel = "noopener";
 a.textContent = "Source · AGPL";
 a.title = "Source code of this engine build (AGPL-3.0) and its third-party notices. Not affiliated with Konami.";
 a.style.cssText = "flex:none;font-size:12px;color:inherit;opacity:.6;white-space:nowrap;margin:0 8px";
-const brand = document.querySelector("header .brand, header strong");
-brand ? brand.after(a) : document.body.append(a);
+// a page can give the link its own place ([data-source-link]: the embed keeps it on screen in every mode)
+const host = document.querySelector("[data-source-link]"), brand = document.querySelector("header .brand, header strong");
+host ? host.append(a) : brand ? brand.after(a) : document.body.append(a);

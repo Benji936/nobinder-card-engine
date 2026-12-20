@@ -1,4 +1,90 @@
-# Proposition d'intégration future dans NoBinder
+# Integration with NoBinder
+
+## Combo simulator embed (`embed.html`) — preview only
+
+NoBinder's Combos tab frames this repo's own simulator in a cross-origin iframe, in deck mode. NoBinder never imports
+engine code: the two talk JSON over `postMessage` (sim embed contract v1, below). The legal questions in
+`LEGAL-QUESTIONS.md` still block a production release; this targets NoBinder's preview.
+
+### Run it locally
+
+```
+npm run dev:embed        # the engine on http://localhost:5175 (embed.html, sim.html, ...)
+npm run dev:embed-host   # demo-embed/ on http://localhost:5176: a stand-in host that sends sim:open with a real deck
+```
+
+NoBinder's dev server (`http://localhost:5173`) can frame `http://localhost:5175/embed.html` with
+`VITE_ENGINE_ORIGIN=http://localhost:5175`. In dev the allowlist defaults to `http://localhost:5173,http://localhost:5176`.
+Needs `public/data/` (`npm run data`).
+
+### What the page does
+
+- **Deck locked.** The Main and Extra Deck are the lists from `sim:open` (SimSetup `main`/`extra` `mode:"list"`, no
+  extra Fusion Monsters). The region and banlist come from `format`. There is no deck, format or "My combos" picker.
+  An empty hand offers "Draw 5 from your deck"; the card search on the right still adds any card to the hand (not a step).
+- **Save** (top bar) opens a small form: the name, and the cards the combo uses beyond the deck list (each copy over
+  what the list holds: cards added from the search, Extra Deck monsters brought in). Ticked ones are sent in `adds`
+  (`+ Main` or `+ Extra` is shown by card type; NoBinder places them by type). The iframe posts `sim:save` and waits for
+  `sim:saved`: on `ok` it clears dirty, otherwise it shows `message` and keeps the form open.
+- **Back** posts `sim:close`. NoBinder decides whether to ask about unsaved changes (it has `sim:dirty`).
+- **Restore.** `combo` in `sim:open` replays its `setup`+`log` on the deck as it is now (Extra Deck monsters the combo
+  brought in are kept). If the deck changed and an answer no longer fits, the line stops there and says so.
+- **Replay** (`mode:"replay"`) opens the Show view paused at the start: read-only stepping, play/pause, speed; its
+  Close button posts `sim:close`.
+- `locale` is accepted and ignored: the simulator is English only.
+- The "Source · AGPL" link (AGPL sec. 13) sits in the bottom-left corner in every mode.
+- No localStorage for combos (NoBinder stores them); view settings (search panel, auto position) still persist.
+
+### Bridge (`src/sim/embed.ts`)
+
+- Allowlist: `VITE_ALLOWED_ORIGINS`, exact origins, comma-separated (`.env.production` holds the production list).
+- Every message: `event.source` must be `window.parent` and `event.origin` in the allowlist; once one origin has
+  spoken, only that one. `v` must be 1; unknown `type` is ignored.
+- Replies go to that exact origin, never `*`.
+- `sim:ready` is sent at load, before the engine has loaded (it takes `sim:open` at once and applies it when ready).
+  To address it, the iframe needs its parent's origin before the parent speaks: it takes
+  `location.ancestorOrigins[0]` (Chrome, Safari), else `?parentOrigin=` in the iframe URL, else `document.referrer`
+  (Firefox). So NoBinder must not set `referrerpolicy="no-referrer"` on the iframe, or must pass `?parentOrigin=`.
+  If none is known, `sim:ready` waits until the parent's first message.
+- `sim:loading`: `engine 0` at load, `deck 50` while the duel is built, `deck 100` when ready. (No per-script progress:
+  the worker loads the scripts in one go.)
+- `sim:error` codes: `DATA` (card data failed to load), `UNKNOWN_CARD` (a deck id the engine has no data for: message
+  lists them), `ENGINE` (the duel could not be built).
+
+### Iframe attributes NoBinder should use
+
+`sandbox="allow-scripts allow-same-origin allow-popups allow-modals"`: scripts and the worker, Cache Storage (same
+origin is the engine's, not NoBinder's), the Source link opens a new tab, and "Restart turn" uses `confirm()`.
+
+### Deploy (Cloudflare Pages) — config only, nothing created yet
+
+A separate Pages project (not NoBinder's), e.g. `nobinder-engine`, on this repo:
+
+- Build command: `npm ci && npm run data && npm run build`; output directory `dist`. `npm run data` needs the vendored
+  sources (`vendor/`, see README) and Python 3, so in practice a CI job (GitHub Actions) builds and runs
+  `wrangler pages deploy dist` rather than Pages' own build.
+- Env: `VITE_ALLOWED_ORIGINS` is read from `.env.production`; override it in the project's environment if needed.
+- Headers: `public/_headers` (copied to `dist/`):
+  `Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://preview.nobinder.pages.dev http://localhost:5173`,
+  plus `nosniff`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, long cache for `/assets/*`.
+  No COOP/COEP: the wasm build is single-threaded (no SharedArrayBuffer) so the worker needs no cross-origin isolation,
+  and COEP would block the card images from NoBinder's R2 bucket. Keep this list and `VITE_ALLOWED_ORIGINS` in step.
+- **Blocker:** `data/scripts.json` is ~34 MB and Cloudflare Pages refuses files over 25 MiB. It must be split (e.g. by
+  card-id range) or served from R2 before a deploy can succeed.
+- Needs the owner's yes: creating the Pages project (and a custom domain such as `engine.nobinder.com`, then
+  `VITE_ENGINE_ORIGIN` on NoBinder's side).
+
+### Contract v1
+
+The shared contract (NoBinder ⇄ engine) is kept in the coordinating sessions' notes as `sim-embed-contract.md`.
+In short: engine → parent `sim:ready`, `sim:loading {phase,pct}`, `sim:dirty {dirty}`, `sim:save {requestId,combo,adds}`,
+`sim:close`, `sim:error {code,message}`; parent → engine `sim:open {deck,format,combo,mode,locale,name}`,
+`sim:saved {requestId,ok,message?}`. All carry `v: 1`. Combo = `{engine:"ocgcore", name, setup, log, hand, steps:[{card,act,text}],
+board:{m1..m5,emzL,emzR,s1..s5,fs → {card,pos}}, gy, banished, versus}`.
+
+---
+
+# Proposition d'intégration future dans NoBinder (search API, earlier proposal)
 
 Rien de ceci n'est implémenté côté NoBinder : le POC n'a pas touché au dépôt TradeMarket.
 

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Embed host (stands in for NoBinder's Combos tab)</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 12px; background: #f4f4f4; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  iframe { width: 100%; height: 720px; border: 1px dashed #999; background: #fff; }
+  pre { background: #111; color: #ddd; padding: 8px; max-height: 260px; overflow: auto; font-size: 12px; }
+  input, button, select { font: inherit; }
+  #dirty { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Embed host</h1>
+<p>A different origin from the engine. It imports nothing from it: it frames <code>embed.html</code> and speaks the sim embed
+  contract (JSON over <code>postMessage</code>, <code>v: 1</code>), as NoBinder's Combos tab does.</p>
+<div class="bar">
+  <label>Engine origin <input id="engineOrigin" size="26"></label>
+  <button id="load">Load the simulator</button>
+  <button id="openNew" disabled>sim:open (new combo)</button>
+  <button id="openSaved" disabled>sim:open (last saved, edit)</button>
+  <button id="replaySaved" disabled>sim:open (last saved, replay)</button>
+  <label><input type="checkbox" id="refuse"> refuse the next save</label>
+  <span id="dirty"></span>
+</div>
+<iframe id="engine" title="Combo simulator" sandbox="allow-scripts allow-same-origin allow-popups allow-modals" hidden></iframe>
+<pre id="out"></pre>
+<script type="module">
+  const out = document.getElementById("out");
+  const log = (x) => { out.textContent = `${new Date().toISOString().slice(11, 23)} ${typeof x === "string" ? x : JSON.stringify(x).slice(0, 2000)}\n` + out.textContent; };
+  const originInput = document.getElementById("engineOrigin");
+  originInput.value = `${location.protocol}//${location.hostname}:5175`;
+  const frame = document.getElementById("engine");
+  let engineOrigin = null, saved = null;
+  window.lastSave = null; // for tests: the last sim:save message
+
+  // a real deck: Snake-Eye Fiendsmith, 40 + 9 (ids from the engine's card data)
+  const deck = {
+    main: [9674034, 9674034, 9674034, 80845034, 80845034, 60764609, 60764609, 60764609, 24224830, 24224830, 89023486, 89023486, 89023486,
+      14558127, 14558127, 14558127, 23434538, 23434538, 84211599, 84211599, 10045474, 10045474, 10045474, 25311006, 25311006,
+      98567237, 98567237, 90241276, 90241276, 90241276, 45663742, 45663742, 72270339, 72270339, 72270339, 35552985, 35552985, 35552985, 98567237, 80845034],
+    extra: [58071334, 2463794, 49867899, 46640168, 82135803, 2772337, 65741786, 29301450, 86066372],
+  };
+  const format = { region: "TCG", banlist: { "23434538": 1, "25311006": 2 } };
+
+  const send = (m) => { frame.contentWindow.postMessage({ ...m, v: 1 }, engineOrigin); log(`→ ${m.type}`); }; // never "*"
+  const open = (combo, mode) => send({ type: "sim:open", deck, format, combo, mode, locale: "en", name: "Snake-Eye Fiendsmith" });
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== engineOrigin || ev.source !== frame.contentWindow) return; // only our engine
+    const m = ev.data;
+    if (m?.v !== 1) return;
+    if (m.type === "sim:ready") { log("← sim:ready"); document.querySelectorAll("button[id^=open], #replaySaved").forEach((b) => (b.disabled = b.id !== "openNew" && !saved)); open(null, "edit"); return; }
+    if (m.type === "sim:loading") { log(`← sim:loading ${m.phase} ${m.pct}%`); return; }
+    if (m.type === "sim:dirty") { document.getElementById("dirty").textContent = m.dirty ? "● unsaved changes" : ""; log(`← sim:dirty ${m.dirty}`); return; }
+    if (m.type === "sim:save") {
+      window.lastSave = m;
+      log({ "←": "sim:save", requestId: m.requestId, adds: m.adds, name: m.combo.name, hand: m.combo.hand, steps: m.combo.steps, board: m.combo.board, gy: m.combo.gy, log: `${m.combo.log.length} answers` });
+      const refuse = document.getElementById("refuse");
+      if (refuse.checked) { refuse.checked = false; send({ type: "sim:saved", requestId: m.requestId, ok: false, message: "Test: the host refused this save." }); return; }
+      saved = m.combo; document.getElementById("openSaved").disabled = document.getElementById("replaySaved").disabled = false;
+      send({ type: "sim:saved", requestId: m.requestId, ok: true });
+      return;
+    }
+    if (m.type === "sim:close") { log("← sim:close"); frame.hidden = true; return; }
+    if (m.type === "sim:error") { log(`← sim:error ${m.code}: ${m.message}`); return; }
+    log(m);
+  });
+
+  document.getElementById("load").onclick = () => {
+    engineOrigin = new URL(originInput.value).origin;
+    frame.hidden = false;
+    frame.src = `${engineOrigin}/embed.html`;
+  };
+  document.getElementById("openNew").onclick = () => open(null, "edit");
+  document.getElementById("openSaved").onclick = () => { frame.hidden = false; open(saved, "edit"); };
+  document.getElementById("replaySaved").onclick = () => { frame.hidden = false; open(saved, "replay"); };
+</script>
+</body>
+</html>
