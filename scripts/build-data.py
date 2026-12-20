@@ -43,8 +43,27 @@ if not os.path.exists(YGO):
         f.write(r.read())
 ygo_date = datetime.date.fromtimestamp(os.path.getmtime(YGO)).isoformat()
 today = datetime.date.today().isoformat()
+ygo = json.load(open(YGO, encoding="utf-8"))["data"]
+
+# Official passcodes for prerelease cards: BabelCDB keeps a prerelease card under a placeholder id (1xxxxxxxx) until
+# it migrates, while hosts (NoBinder) send the printed passcode. Matched by exact name; the card is added under the
+# official id too (row, text, script with placeholder ids rewritten). Once BabelCDB migrates, cards.cdb has it.
+by_name = {}
+for x in ygo:
+    by_name.setdefault(x["name"], x["id"])
+official = {}
+for c in list(cards.values()):
+    pid = c[0]
+    if pid >= 100000000 and not c[1]:
+        oid = by_name.get(c[9])
+        if oid and oid < 100000000 and oid not in cards:
+            official[pid] = oid
+            cards[oid] = [oid] + c[1:]
+            c[1] = oid  # the placeholder becomes an alternate id of the official card: one search entry
+print(f"prerelease cards also under their official passcode: {len(official)}")
+
 fixed = {1: [], 2: []}
-for x in json.load(open(YGO, encoding="utf-8"))["data"]:
+for x in ygo:
     mi = (x.get("misc_info") or [{}])[0]
     for bit, key in ((2, "tcg_date"), (1, "ocg_date")):
         d = mi.get(key)
@@ -74,6 +93,9 @@ for path in dbs:
             vals.pop()
         texts[row[0]] = vals
     con.close()
+for pid, oid in official.items():
+    if pid in texts:
+        texts[oid] = texts[pid]
 with open(os.path.join(OUT, "texts.json"), "w", encoding="utf-8") as f:
     json.dump(texts, f, ensure_ascii=False, separators=(",", ":"))
 
@@ -90,6 +112,11 @@ for p in glob.glob(os.path.join(cs, "official", "c*.lua")) + [os.path.join(cs, "
 for sub in ("pre-release", "pre-errata"):
     for p in glob.glob(os.path.join(cs, sub, "c*.lua")):
         scripts.setdefault(os.path.basename(p), open(p, encoding="utf-8", errors="replace").read())
+import re
+for pid, oid in official.items():
+    src = scripts.get(f"c{pid}.lua")
+    if src is not None and f"c{oid}.lua" not in scripts:
+        scripts[f"c{oid}.lua"] = re.sub(r"\b1\d{8}\b", lambda m: str(official.get(int(m.group()), m.group())), src)
 missing = [c[0] for c in cards.values() if c[3] & 0x20 and f"c{c[0]}.lua" not in scripts and not c[1]]
 print(f"effect cards without a script: {len(missing)} {missing[:10]}")
 with open(os.path.join(OUT, "scripts.json"), "w", encoding="utf-8") as f:
