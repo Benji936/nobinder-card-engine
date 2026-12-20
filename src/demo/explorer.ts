@@ -2,14 +2,16 @@
 // Talks to the engine only through EngineHost (Worker + JSON protocol), like any integrating page would.
 import { EngineHost } from "../host.ts";
 import { startBridge } from "../bridge.ts";
+import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
+installThumbFallback();
 import type { QueryResult, EffectResult } from "../api.ts";
 
 type Row = [number, number, number[], number, number, number, number, number, number, string, number];
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // Same sources as NoBinder's dev fallback (frontend/src/lib/cards/cardImage.js); production NoBinder serves its own R2 copies.
-const thumb = (id: number) => `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
-const art = (id: number) => `https://images.ygoprodeck.com/images/cards/${id}.jpg`;
+const thumb = cardThumb;
+const art = cardImage;
 
 const host = new EngineHost();
 startBridge(host, (l) => console.debug(l)); // keeps the cross-origin iframe demo working against this page
