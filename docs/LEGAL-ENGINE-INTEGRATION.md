@@ -28,7 +28,7 @@ Date of research: 2026-12-18. Scope: this repo (`nobinder-card-engine`, branch `
 
 Items 1-3 and the image hotlinks (§5) are now fixed: `THIRD_PARTY_NOTICES` now takes its
 pins from `version.json` and lists LFLists, YGOPRODeck and card images; `src/images.ts` reads NoBinder's R2 mirror
-(`VITE_R2_CARDS_BASE` in `.env`). Item 4 waits for the public repo URL.
+(`VITE_R2_CARDS_BASE` in `.env`). Item 4: every page (explorer, sim, tools) shows a "Source · AGPL" link to https://github.com/Benji936/nobinder-card-engine at the built commit (`src/source-link.ts`, `__COMMIT__` set in `vite.config.ts`).
 
 1. `THIRD_PARTY_NOTICES` item 5 says "Card text is not shipped". The build now ships `texts.json` with full card text.
 2. `THIRD_PARTY_NOTICES` pins CardScripts `35c181d2…` and BabelCDB `59c0a67a…`; the build actually used CardScripts
