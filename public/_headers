@@ -1,10 +1,11 @@
 # Cloudflare Pages response headers (copied to dist/ by `vite build`). See docs/INTEGRATION.md.
-# Only NoBinder may frame the engine (the nobinderapp origin is PR #211's branch preview: per-commit hash hosts are
-# not listed, open the preview through its branch alias). Keep this list in step with VITE_ALLOWED_ORIGINS (the postMessage allowlist).
+# Only NoBinder may frame the engine: nobinder.com, and any preview of NoBinder's Pages projects (nobinder, nobinderapp:
+# branch aliases and per-commit hosts). Keep this list in step with VITE_ALLOWED_ORIGINS (the postMessage allowlist,
+# where `https://*.x` matches exactly one label before x; see originAllowed in src/sim/embed.ts).
 # No COOP/COEP: the wasm build is single-threaded (no SharedArrayBuffer), so the worker needs no cross-origin isolation,
 # and COEP would block the card images from NoBinder's R2 bucket.
 /*
-  Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://preview.nobinder.pages.dev https://claude-engine-iframe-host-8d.nobinderapp.pages.dev https://claude-engine-iframe-host-8d.nobinder.pages.dev http://localhost:5173
+  Content-Security-Policy: frame-ancestors https://nobinder.com https://www.nobinder.com https://*.nobinder.pages.dev https://*.nobinderapp.pages.dev http://localhost:5173
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Cross-Origin-Resource-Policy: same-origin

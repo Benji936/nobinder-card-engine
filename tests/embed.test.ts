@@ -1,7 +1,7 @@
 // The embed's pure helpers (src/sim/embed.ts): NoBinder zone keys, step kinds, cards from outside the deck, origins.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actOf, guessParent, outsideCards, parseOrigins, zonesOf } from "../src/sim/embed.ts";
+import { actOf, guessParent, originAllowed, outsideCards, parseOrigins, zonesOf } from "../src/sim/embed.ts";
 
 test("board → NoBinder zone keys and positions", () => {
   const mon = (code: number, position: number) => ({ code, position });
@@ -38,4 +38,21 @@ test("origins: exact matches only", () => {
   assert.equal(guessParent(allowed, { referrer: "https://www.nobinder.com/deck/12" }), "https://www.nobinder.com");
   assert.equal(guessParent(allowed, { ancestor: "https://evil.example", referrer: "https://nobinder.com.evil.example/" }), null);
   assert.equal(guessParent(allowed, { query: "https://nobinder.com" }), "https://nobinder.com");
+});
+
+test("origins: https://*.<suffix> matches one label of a Pages preview, nothing else", () => {
+  const allowed = parseOrigins("https://nobinder.com,https://*.nobinder.pages.dev,https://*.nobinderapp.pages.dev", "x");
+  for (const o of ["https://555790b8.nobinder.pages.dev", "https://claude-engine-iframe-host-8d.nobinder.pages.dev",
+    "https://preview.nobinder.pages.dev", "https://abc123.nobinderapp.pages.dev", "https://nobinder.com"])
+    assert.equal(originAllowed(allowed, o), true, o);
+  for (const o of ["https://nobinder.pages.dev", "https://evil-nobinder.pages.dev", "https://evilnobinder.pages.dev",
+    "https://x.nobinder.pages.dev.evil.com", "https://a.b.nobinder.pages.dev", "http://x.nobinder.pages.dev",
+    "https://x.nobinder.pages.dev:8443", "https://x.nobinder.pages.dev/", "https://-x.nobinder.pages.dev",
+    "https://x-.nobinder.pages.dev", "https://.nobinder.pages.dev", "https://user@x.nobinder.pages.dev",
+    "https://x.other.pages.dev", "https://*.nobinder.pages.dev", "null", "", null, undefined])
+    assert.equal(originAllowed(allowed, o as any), false, String(o));
+  // a wildcard entry only ever matches https
+  assert.equal(originAllowed(["https://*.localhost"], "http://x.localhost"), false);
+  assert.equal(guessParent(allowed, { referrer: "https://555790b8.nobinder.pages.dev/en/decks/1" }), "https://555790b8.nobinder.pages.dev");
+  assert.equal(guessParent(allowed, { referrer: "https://555790b8.nobinder.pages.dev.evil.com/" }), null);
 });

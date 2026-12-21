@@ -5,7 +5,7 @@ import type { Answer, Prompt } from "../engine/session.ts";
 
 export const V = 1;
 
-/** VITE_ALLOWED_ORIGINS="https://nobinder.com,https://www.nobinder.com": exact origins, no wildcards. */
+/** VITE_ALLOWED_ORIGINS="https://nobinder.com,https://*.nobinder.pages.dev": exact origins, or `https://*.<suffix>` (see originAllowed). */
 export const parseOrigins = (s: string | undefined | null, dflt: string): string[] =>
   (s?.trim() ? s : dflt).split(",").map((x) => x.trim().replace(/\/+$/, "")).filter(Boolean);
 
@@ -51,10 +51,22 @@ export function outsideCards(used: number[], deck: number[]): number[] {
   return out;
 }
 
+/**
+ * Whether `origin` is allowed: an exact entry, or an `https://*.<suffix>` entry matching exactly one DNS label before
+ * the suffix (a Pages preview: `https://555790b8.nobinder.pages.dev`), https only, no port. Not the bare suffix, not
+ * `evil-nobinder.pages.dev`, not `x.nobinder.pages.dev.evil.com`, not `a.b.nobinder.pages.dev`.
+ */
+export function originAllowed(allowed: string[], origin: string | null | undefined): boolean {
+  if (!origin) return false;
+  if (!origin.includes("*") && allowed.includes(origin)) return true;
+  const m = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9.-]+)$/.exec(origin);
+  return !!m && allowed.some((a) => a.startsWith("https://*.") && a.slice(9) === m[2]);
+}
+
 /** Where sim:ready goes before the parent has spoken: the embedder's origin, when the browser tells it and it is allowed. */
 export function guessParent(allowed: string[], hints: { ancestor?: string | null; query?: string | null; referrer?: string | null }): string | null {
   const ref = (() => { try { return hints.referrer ? new URL(hints.referrer).origin : null; } catch { return null; } })();
-  for (const o of [hints.ancestor, hints.query, ref]) if (o && allowed.includes(o)) return o;
+  for (const o of [hints.ancestor, hints.query, ref]) if (o && originAllowed(allowed, o)) return o;
   return null;
 }
 
@@ -75,7 +87,7 @@ export function connect(allowed: string[], on: (m: any) => void): Bridge | null 
   const send = (m: object) => window.parent.postMessage(m, parent!);
   window.addEventListener("message", (ev: MessageEvent) => {
     if (ev.source !== window.parent) return; // never sibling frames or popups
-    if (!allowed.includes(ev.origin) || (parent && ev.origin !== parent)) { console.warn(`[embed] rejected message from ${ev.origin}`); return; }
+    if (!originAllowed(allowed, ev.origin) || (parent && ev.origin !== parent)) { console.warn(`[embed] rejected message from ${ev.origin}`); return; }
     const m = ev.data;
     if (!m || typeof m !== "object" || m.v !== V || typeof m.type !== "string") return;
     if (!parent) { parent = ev.origin; queue.splice(0).forEach(send); }
