@@ -64,35 +64,57 @@ function pulse(el: HTMLElement | null, cls: string, delay: number) {
   setTimeout(() => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); el.addEventListener("animationend", () => el.classList.remove(cls), { once: true }); }, delay);
 }
 
-/** After the new board is drawn. `img(code)` draws a card face. */
-export function play(events: any[], from: (DOMRect | null)[], img: (code: number) => string) {
-  if (reduced() || !events.length) return;
+/** Many moves: quicker, so a big combo step stays under ~1 s. */
+export function pace(events: any[]) {
   const n = events.filter((e) => e.name === "MOVE" || e.name === "DRAW").length;
-  const gap = n > 8 ? 45 : 110, ms = n > 8 ? 240 : 340; // many moves: quicker, so a big combo step stays under ~1 s
+  return n > 8 ? { gap: 45, ms: 240 } : { gap: 110, ms: 340 };
+}
+
+export type Cue =
+  | { fx: "fly"; card: number | null; from: Where; to: Where; toLoc: number; at: number; ms: number; i: number }
+  | { fx: "summon" | "activate" | "flip"; where: Where; at: number; ms: number };
+
+/** When each animation of an answer starts (ms), shared by `play` and the combo video (video.ts). `i`: index of the event. */
+export function script(events: any[]): Cue[] {
+  const { gap, ms } = pace(events);
+  const out: Cue[] = [];
   let t = 0;
   events.forEach((e, i) => {
     switch (e.name) {
-      case "MOVE": {
-        const to = placeEl(e.to);
-        if (from[i] && to && !(e.from.location === e.to.location && e.from.sequence === e.to.sequence && e.from.controller === e.to.controller)) {
-          fly(from[i]!, to, e.card ? img(e.card) : `<span class="back"></span>`, t, e.to.location, ms); t += gap;
+      case "MOVE":
+        if (!(e.from.location === e.to.location && e.from.sequence === e.to.sequence && e.from.controller === e.to.controller)) {
+          out.push({ fx: "fly", card: e.card || null, from: e.from, to: e.to, toLoc: e.to.location, at: t, ms, i }); t += gap;
         }
         break;
-      }
       case "DRAW":
-        for (const c of e.drawn ?? []) { const to = q("#hand li:last-child"); if (from[i] && to) { fly(from[i]!, to, c.code ? img(c.code) : `<span class="back"></span>`, t, 2, ms); t += gap; } }
+        for (const c of e.drawn ?? []) { out.push({ fx: "fly", card: c.code || null, from: { controller: e.player, location: 1, sequence: 0 }, to: { controller: 0, location: 2, sequence: -1 }, toLoc: 2, at: t, ms, i }); t += gap; }
         break;
       case "SUMMONING": case "SPSUMMONING": case "FLIPSUMMONING":
-        pulse(placeEl(e), "fx-summon", t + ms * 0.6);
+        out.push({ fx: "summon", where: e, at: t + ms * 0.6, ms: 700 });
         break;
       case "CHAINING":
-        pulse(placeEl(e), "fx-activate", t); t += gap;
+        out.push({ fx: "activate", where: e, at: t, ms: 600 }); t += gap;
         break;
       case "POS_CHANGE": case "SET":
-        pulse(placeEl(e), "fx-flip", t);
+        out.push({ fx: "flip", where: e, at: t, ms: 350 });
         break;
     }
   });
+  return out;
+}
+
+const FX_CLASS = { summon: "fx-summon", activate: "fx-activate", flip: "fx-flip" };
+
+/** After the new board is drawn. `img(code)` draws a card face. */
+export function play(events: any[], from: (DOMRect | null)[], img: (code: number) => string) {
+  if (reduced() || !events.length) return;
+  const { gap } = pace(events);
+  let shift = 0; // a fly whose start or end is not on screen is skipped, and the ones after it move up
+  for (const c of script(events)) {
+    if (c.fx !== "fly") { pulse(placeEl(c.where), FX_CLASS[c.fx], c.at - shift); continue; }
+    const to = c.toLoc === 2 && c.to.sequence === -1 ? q("#hand li:last-child") : placeEl(c.to);
+    if (from[c.i] && to) fly(from[c.i]!, to, c.card ? img(c.card) : `<span class="back"></span>`, c.at - shift, c.toLoc, c.ms); else shift += gap;
+  }
 }
 
 /** Going back: the moves (and draws) of the steps being dropped, last first, each from where it went to where it came from. */

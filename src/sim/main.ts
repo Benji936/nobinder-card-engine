@@ -3,6 +3,7 @@
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, forward, play, rewind } from "./anim.ts";
+import { openVideoDialog, type Shot } from "./record.ts";
 import { optionalChain, wantOf } from "../engine/remap.ts";
 import { ATTRS, FRAMES, RACES as RACE_BITS, SUBS, TRAITS, archIndex, chips, empty, isActive, matches, toggle, without, type Filter } from "./filter.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
@@ -732,6 +733,30 @@ async function showEnd() {
   if (viewAt !== back) { viewAt = back; await rebuildStill("Back to the editor…"); } else render();
   $("showBtn").focus();
 }
+/** Show's playback as a video file (record.ts): every step's board comes from replaying the log up to it, as Show does. */
+function showVideo() {
+  if (!show || isBusy()) return;
+  show.playing = false; clearTimeout(show.timer); renderShow();
+  const steps = showSteps(), gs = groups(steps), log = work.log, setup = effective(work.setup);
+  openVideoDialog({
+    name: work.name || embed.name || "Combo", steps: gs.length, nameOf: nm,
+    opp: [...work.setup.opponent.field.map((p) => p.code), ...work.setup.opponent.activate],
+    collect: async (onStep) => {
+      const shots: Shot[] = [];
+      for (let n = 0; n < gs.length; n++) {
+        onStep(n);
+        const end = gs[n].end, r = await call({ op: "replay", setup, log: end >= steps.length - 1 ? log : log.slice(0, end) });
+        if (r.error) throw new Error(r.error === "TIMEOUT" ? "the engine did not answer in time" : r.error);
+        const l = n ? answerLabel(steps[gs[n].start]) : null;
+        shots.push({ board: r.state.board, events: n ? forward(steps.slice(0, gs[n - 1].end + 1), steps.slice(0, end + 1)) : [], card: l?.card ?? null,
+          label: n === 0 ? "Start" : `Step ${n} of ${gs.length - 1}${n === gs.length - 1 ? " · end" : ""}`, text: l ? l.text : `${work.setup.hand.length} card(s) in hand` });
+      }
+      return shots;
+    },
+    // the engine was moved through every step: put it back on the one being shown
+    after: async () => { await call({ op: "replay", setup: effective(work.setup), log: shownLog() }); },
+  });
+}
 function renderShow() {
   if (!show || !st) return;
   const steps = showSteps(), gs = groups(steps), n = showAt(), last = gs.length - 1;
@@ -1265,6 +1290,7 @@ document.addEventListener("click", async (e) => {
     else if (b.id === "showPrev" || b.id === "showNext") await showStep(b.id === "showPrev" ? -1 : 1);
     else if (b.dataset.speed) { showSpeed = +b.dataset.speed; renderShow(); showTick(); }
     else if (b.id === "showExit") { if (embed.replay) embedClose(); else await showEnd(); }
+    else if (b.id === "showVideo") showVideo();
     return;
   }
   if (b.id === "showBtn") { await showStart(); return; }
@@ -1367,6 +1393,7 @@ document.addEventListener("input", (e) => {
   if (t.id === "ff") { const pos = t.selectionStart; fanQ = t.value; fanCode = 0; fanCur = 0; if (pileLoc != null) renderPile(); else renderAsk(); const el = document.getElementById("ff") as HTMLInputElement | null; el?.focus(); el?.setSelectionRange(pos, pos); }
 });
 document.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog.vid[open]")) return; // the video dialog: its own keys (Esc cancels)
   if (show) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") showEnd();

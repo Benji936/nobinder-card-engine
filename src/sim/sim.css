@@ -589,3 +589,18 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
   .showbar .prog { position: fixed; z-index: 1; }
   .showing .table { --card-h: clamp(38px, min(calc((100dvh - 340px - var(--lock-h)) / 3), calc((100vw - var(--hist-w) - 40px) / 7.4)), 120px); }
 }
+
+/* combo video dialog (record.ts) */
+dialog.vid { width: min(440px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line-2); border-radius: var(--r-m); background: var(--pop); color: var(--ink); }
+dialog.vid::backdrop { background: rgb(0 0 0 / .55); }
+dialog.vid h2 { margin: 0 0 6px; font: 600 20px/1.2 "Barlow Semi Condensed"; }
+dialog.vid p { margin: 0 0 12px; }
+.vidfmt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 16px; padding: 0; border: 0; }
+.vidfmt legend { margin-bottom: 6px; color: var(--ink-3); font-size: 13px; }
+.vidfmt label { display: flex; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-m); cursor: pointer; }
+.vidfmt label:has(:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.vidfmt small { display: block; color: var(--ink-3); }
+.vidrun progress { width: 100%; height: 8px; accent-color: var(--primary); }
+.viddone video { display: block; width: 100%; max-height: 50vh; margin-bottom: 8px; border-radius: var(--r-s); background: #000; }
+dialog.vid .row { display: flex; justify-content: flex-end; gap: 8px; }
+dialog.vid [hidden] { display: none; }
