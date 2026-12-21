@@ -45,11 +45,14 @@
     <div class="search">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3 3"/></svg>
       <label class="sr" for="q">Search a card</label>
-      <input id="q" type="search" placeholder="Search a card name" autocomplete="off" spellcheck="false">
+      <input id="q" type="search" placeholder="Search a card name or passcode" autocomplete="off" spellcheck="false">
     </div>
     <div class="filters" role="group" aria-label="Filter">
       <button type="button" aria-pressed="true" data-f="all">All</button><button type="button" aria-pressed="false" data-f="m">Monsters</button><button type="button" aria-pressed="false" data-f="s">Spells</button><button type="button" aria-pressed="false" data-f="t">Traps</button>
+      <button type="button" class="ftoggle" id="fToggle" aria-expanded="false" aria-controls="fpanel">Filters<span id="fCount"></span></button>
     </div>
+    <div class="fpanel" id="fpanel" hidden></div>
+    <div class="factive" id="factive"></div>
     <ul class="results" id="results"></ul>
     <div class="foot" id="sideFoot">Copies follow the format. The Deck keeps its own copies.</div>
   </aside>

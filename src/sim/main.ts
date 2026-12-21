@@ -4,6 +4,7 @@
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, forward, play, rewind } from "./anim.ts";
 import { optionalChain, wantOf } from "../engine/remap.ts";
+import { ATTRS, FRAMES, RACES as RACE_BITS, SUBS, TRAITS, archIndex, chips, empty, isActive, matches, toggle, without, type Filter } from "./filter.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
 import { actOf, connect, outsideCards, parseOrigins, zonesOf, type Bridge, type ComboStep } from "./embed.ts";
 installThumbFallback();
@@ -752,25 +753,81 @@ function renderSide() {
   const canAdd = !!st && (!work.log.length || viewAt != null || (st.prompt?.kind === "SELECT_IDLECMD" && !st.prompt.opponent));
   $("addHint").textContent = canAdd ? "Not a step" : "When it's your move";
   const q = ($("q") as HTMLInputElement).value.trim().toLowerCase();
-  const f = (document.querySelector(".filters [aria-pressed=true]") as HTMLElement).dataset.f;
-  const list = $("results");
-  if (q.length < 2) { list.innerHTML = `<li class="note">Type at least 2 letters. The card goes straight into your hand, without a step.</li>`; return; }
+  const list = $("results"), on = isActive(flt), deckCodes = deckScope();
+  renderFilterBar();
+  if (q.length < 2 && !on && !deckCodes) { $("fsum").hidden = true; list.innerHTML = `<li class="note">Type at least 2 letters, or open Filters. The card goes straight into your hand, without a step.</li>`; return; }
   const out: Row[] = [];
-  for (const r of rows.values()) {
-    if (r[3] & T.TOKEN || r[1]) continue;
-    const t = r[3] & T.MONSTER ? "m" : r[3] & T.SPELL ? "s" : "t";
-    if (f !== "all" && f !== t) continue;
-    if (r[9].toLowerCase().includes(q) || String(r[0]) === q) out.push(r);
+  const pool = deckCodes ? deckCodes.map((c) => rows.get(c)).filter((r): r is Row => !!r) : rows.values();
+  for (const r of pool) {
+    if (r[3] & T.TOKEN || (!deckCodes && r[1])) continue;
+    if (q && !(r[9].toLowerCase().includes(q) || String(r[0]) === q)) continue;
+    if (on && !matches(r, flt, archs)) continue;
+    out.push(r);
   }
-  out.sort((a, b) => Number(!a[9].toLowerCase().startsWith(q)) - Number(!b[9].toLowerCase().startsWith(q)) || a[9].length - b[9].length);
+  if (q) out.sort((a, b) => Number(!a[9].toLowerCase().startsWith(q)) - Number(!b[9].toLowerCase().startsWith(q)) || a[9].length - b[9].length);
+  else out.sort((a, b) => a[9].localeCompare(b[9]));
+  $("fsum").hidden = false;
+  $("fn").textContent = `${out.length.toLocaleString()} card${out.length === 1 ? "" : "s"}${deckCodes ? " in your deck" : ""}`;
   const P = st?.board.players[0];
   const inPlay = (c: number) => (P ? [...P.hand, ...P.monsters, ...P.spells, ...P.grave, ...P.banished].filter((x: any) => x && x.code === c).length : 0);
-  list.innerHTML = out.slice(0, 40).map((r) => {
+  list.innerHTML = out.slice(0, SHOWN).map((r) => {
     const lim = limitOf(r[0]), used = inPlay(r[0]), full = used >= lim;
     return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used ? ` · ${used} in play` : ""}${offRegion(r) ? ` · <span class="lim" title="The card data lists it for the ${offRegion(r) === "TCG" ? "OCG" : "TCG"} only, so your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"} leaves it out: effects can't find it there. Add it from here, or pick the Worlds format.">Not in your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"}</span>` : ""}</div></div>
       ${r[3] & EXTRA_T ? `<button type="button" data-addx="${r[0]}" ${!canAdd ? "disabled" : ""} title="${canAdd ? "Add to your Extra Deck, for effects that use it" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your Extra Deck">Extra</button>`
         : `<button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? `${esc(banlistName)} allows ${lim}` : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button>`}</li>`;
-  }).join("") || `<li class="note">No card matches “${esc(q)}”.</li>`;
+  }).join("") + (out.length > SHOWN ? `<li class="note">Showing the first ${SHOWN}. Type more of the name or add a filter.</li>` : "")
+    || `<li class="note">No card matches${q ? ` “${esc(q)}”` : ""}${on ? " with these filters" : ""}${deckCodes ? " in your deck" : ""}.</li>`;
+}
+
+// ---------- search filters (logic in filter.ts) ----------
+const SHOWN = 60;
+let flt: Filter = empty(), archs = new Map<string, number[]>(), scopeAll = false;
+/** Deck mode searches the deck's own cards first; "Every card" widens it. Null = every card. */
+function deckScope(): number[] | null {
+  const s = work.setup;
+  if (scopeAll || s.main.mode !== "list") return null;
+  return [...new Set([...s.main.cards, ...(s.extra.mode === "list" ? s.extra.cards : [])])];
+}
+const chipBtn = (g: string, v: string | number, label: string) => `<button type="button" data-tg="${g}:${v}" aria-pressed="false">${esc(label)}</button>`;
+function buildFilterPanel() {
+  const range = (id: string, label: string, max: number, step: number) => `<div class="fgrp" data-for="m"><span class="flbl" id="${id}L">${label}</span><div class="frange" role="group" aria-labelledby="${id}L">
+    <input id="${id}0" type="number" inputmode="numeric" min="0" max="${max}" step="${step}" placeholder="From" aria-label="${label} from"><span aria-hidden="true">to</span><input id="${id}1" type="number" inputmode="numeric" min="0" max="${max}" step="${step}" placeholder="To" aria-label="${label} to"></div></div>`;
+  $("fpanel").innerHTML = `
+    <div class="fgrp" data-for="m"><span class="flbl">Frame</span><div class="fchips">${FRAMES.map(([id, l]) => chipBtn("frames", id, l)).join("")}<span class="fsep" aria-hidden="true"></span>${TRAITS.map(([id, l]) => chipBtn("traits", id, l)).join("")}</div></div>
+    <div class="fgrp" data-for="m"><span class="flbl">Attribute</span><div class="fchips">${ATTRS.map(([b, l]) => chipBtn("attrs", b, l)).join("")}</div></div>
+    <div class="fgrp" data-for="m"><label class="flbl" for="fRace">Type</label><select id="fRace"><option value="">Any type</option>${[...RACE_BITS].sort((a, b) => a[1].localeCompare(b[1])).map(([b, l]) => `<option value="${b}">${esc(l)}</option>`).join("")}</select></div>
+    ${range("fLv", "Level, Rank or Link", 13, 1)}${range("fAtk", "ATK", 5000, 100)}${range("fDef", "DEF", 5000, 100)}
+    <div class="fgrp" data-for="st"><span class="flbl">Spell or Trap</span><div class="fchips">${SUBS.map(([id, l]) => chipBtn("subs", id, l)).join("")}</div></div>
+    <div class="fgrp"><label class="flbl" for="fArch">Archetype</label><input id="fArch" type="search" list="fArchList" placeholder="Any archetype" autocomplete="off" spellcheck="false"><datalist id="fArchList">${[...archs.keys()].sort((a, b) => a.localeCompare(b)).map((a) => `<option value="${esc(a)}">`).join("")}</datalist></div>`;
+}
+/** Put the filter's state on the panel's controls (after a chip is removed or Clear). */
+function syncFilterPanel() {
+  const p = $("fpanel");
+  p.dataset.kind = flt.kind;
+  p.querySelectorAll<HTMLElement>("[data-tg]").forEach((b) => { const [g, v] = b.dataset.tg!.split(":"); b.setAttribute("aria-pressed", String((flt as any)[g].map(String).includes(v))); });
+  const val = (id: string, v: number | string | null) => { const el = document.getElementById(id) as HTMLInputElement | null; if (el && el !== document.activeElement) el.value = v == null ? "" : String(v); };
+  val("fRace", flt.races[0] ?? ""); val("fArch", flt.arch);
+  val("fLv0", flt.lv[0]); val("fLv1", flt.lv[1]); val("fAtk0", flt.atk[0]); val("fAtk1", flt.atk[1]); val("fDef0", flt.def[0]); val("fDef1", flt.def[1]);
+  document.querySelectorAll(".filters [data-f]").forEach((x) => x.setAttribute("aria-pressed", String(((x as HTMLElement).dataset.f === "all" ? "" : (x as HTMLElement).dataset.f) === flt.kind)));
+}
+function renderFilterBar() {
+  const cs = chips(flt).filter((c) => c.key !== "kind"), deck = work.setup.main.mode === "list";
+  $("fCount").textContent = cs.length ? String(cs.length) : "";
+  $("factive").innerHTML = cs.map((c) => `<button type="button" class="fchip" data-unf="${esc(c.key)}" aria-label="Remove filter ${esc(c.label)}">${esc(c.label)}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>`).join("")
+    + `<div class="fsum" id="fsum" hidden><span id="fn" role="status"></span>${deck ? `<button type="button" class="flink" id="fScope">${scopeAll ? "Only my deck" : "Search every card"}</button>` : ""}${isActive(flt) ? `<button type="button" class="flink" id="fClear">Clear filters</button>` : ""}</div>`;
+}
+function setFilter(f: Filter) { flt = f; syncFilterPanel(); renderSide(); }
+/** Changing the kind drops the filters that can't apply to it (a Spell has no ATK). */
+function setKind(k: Filter["kind"]) {
+  const n = { ...flt, kind: k };
+  if (k === "s" || k === "t") Object.assign(n, { frames: [], traits: [], attrs: [], races: [], lv: [null, null], atk: [null, null], def: [null, null] });
+  if (k === "m") n.subs = [];
+  setFilter(n);
+}
+function readRanges() {
+  const n = (id: string) => { const v = ($(id) as HTMLInputElement).value; return v === "" || isNaN(+v) ? null : +v; };
+  flt = { ...flt, lv: [n("fLv0"), n("fLv1")], atk: [n("fAtk0"), n("fAtk1")], def: [n("fDef0"), n("fDef1")] };
+  renderSide();
 }
 
 function renderTop() {
@@ -1236,7 +1293,12 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.addx) { await pullExtra(+b.dataset.addx, false); return; }
   if (b.dataset.unadd) { closeMenu(); await removeAdded(+b.dataset.unadd); return; }
   if (b.id === "example") { await changeSetup((s) => { s.hand = [...EXAMPLE_HAND]; if (s.extra.mode === "list" && !s.extra.cards.length) s.extra.cards = EXAMPLE_EXTRA.filter((c) => rows.has(c)); }, "Loading the example…"); return; }
-  if (b.closest(".filters")) { document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderSide(); return; }
+  if (b.id === "fToggle") { const open = $("fpanel").hidden; $("fpanel").hidden = !open; b.setAttribute("aria-expanded", String(open)); return; }
+  if (b.dataset.f) { setKind(b.dataset.f === "all" ? "" : b.dataset.f as Filter["kind"]); return; }
+  if (b.dataset.tg) { const [g, v] = b.dataset.tg.split(":"); setFilter(toggle(flt, g as any, g === "attrs" ? +v : v)); return; }
+  if (b.dataset.unf) { const k = b.dataset.unf; setFilter(without(flt, k)); ($("factive").querySelector("button") ?? $("fToggle") as HTMLElement).focus(); return; }
+  if (b.id === "fClear") { setFilter(empty()); $("q").focus(); return; }
+  if (b.id === "fScope") { scopeAll = !scopeAll; renderSide(); $("fScope").focus(); return; }
   if (b.dataset.rmopp) { const i = +b.dataset.rmopp.slice(1), f = b.dataset.rmopp[0] === "f"; await changeSetup((s) => { (f ? s.opponent.field : s.opponent.activate).splice(i, 1); }); return; }
   // top bar
   if (b.id === "fmtBtn") return fmtPop();
@@ -1296,6 +1358,12 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target as HTMLInputElement;
   if (t.id === "q") renderSide();
+  if (/^f(Lv|Atk|Def)[01]$/.test(t.id)) readRanges();
+  if (t.id === "fRace") setFilter({ ...flt, races: t.value ? [+t.value] : [] });
+  if (t.id === "fArch") {
+    const v = t.value.trim().toLowerCase(), a = [...archs.keys()].find((x) => x.toLowerCase() === v);
+    if (!v || a) { flt = { ...flt, arch: a ?? "" }; renderSide(); }
+  }
   if (t.id === "ff") { const pos = t.selectionStart; fanQ = t.value; fanCode = 0; fanCur = 0; if (pileLoc != null) renderPile(); else renderAsk(); const el = document.getElementById("ff") as HTMLInputElement | null; el?.focus(); el?.setSelectionRange(pos, pos); }
 });
 document.addEventListener("keydown", (e) => {
@@ -1486,6 +1554,8 @@ async function embedSave() {
     [r, t, bl] = await Promise.all([fetch("data/cards.json").then((x) => x.json()), fetch("data/texts.json").then((x) => x.json()), fetch("data/banlists.json").then((x) => (x.ok ? x.json() : [])).catch(() => [])]);
   } catch (e) { embedFail("DATA", `Card data failed to load: ${e}`); throw e; }
   rows = new Map((r as Row[]).map((x) => [x[0], x])); texts = t; banlists = bl; allBanlists = bl; defaultBanlist = banlistName;
+  archs = archIndex(await fetch("data/setnames.json").then((x) => (x.ok ? x.json() : {})).catch(() => ({})));
+  buildFilterPanel(); syncFilterPanel();
   if (EMBED) { setSide(ui.side, false); renderAutoPos(); embed.loaded(); return; }
   load();
   setSide(ui.side, false); renderAutoPos();

@@ -102,6 +102,30 @@ with open(os.path.join(OUT, "texts.json"), "w", encoding="utf-8") as f:
 with open(os.path.join(OUT, "cards.json"), "w", encoding="utf-8") as f:
     json.dump(sorted(cards.values()), f, ensure_ascii=False, separators=(",", ":"))
 
+# Archetype names for the search filter. The cdbs hold setcodes but no names; YGOPRODeck gives each card one archetype
+# name. A setcode takes the name most of its cards agree on, read first from cards with a single setcode, then from
+# cards whose other setcodes are already named. shortcut: a setcode no card names (or under 60% agreement) is left out
+# of the filter; ship a setname table (EDOPro strings.conf) if one is vendored later.
+import collections
+arch = {c["id"]: c["archetype"] for c in ygo if c.get("archetype")}
+setnames = {}
+for _ in range(3):
+    votes = collections.defaultdict(collections.Counter)
+    for c in cards.values():
+        a = arch.get(c[0]) or arch.get(c[1])
+        if not a or not c[2]:
+            continue
+        open_ = [s for s in c[2] if s not in setnames]
+        if len(open_) == 1 and a not in (setnames[s] for s in c[2] if s in setnames):
+            votes[open_[0]][a] += 1
+    for s, cnt in votes.items():
+        a, k = cnt.most_common(1)[0]
+        if k / sum(cnt.values()) >= 0.6:
+            setnames[s] = a
+with open(os.path.join(OUT, "setnames.json"), "w", encoding="utf-8") as f:
+    json.dump({str(k): v for k, v in sorted(setnames.items())}, f, ensure_ascii=False, separators=(",", ":"))
+print(f"archetype names for {len(setnames)} of {len({s for c in cards.values() for s in c[2]})} setcodes")
+
 cs = os.path.join(VENDOR, "CardScripts")
 scripts = {}
 for p in glob.glob(os.path.join(cs, "*.lua")):
