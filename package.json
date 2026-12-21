@@ -7,7 +7,7 @@
   "scripts": {
     "data": "python scripts/build-data.py",
     "dev": "vite",
-    "test": "node --experimental-strip-types --no-warnings --test tests/engine.test.ts tests/remap.test.ts tests/extrasummons.test.ts tests/session.test.ts tests/embed.test.ts tests/scripts-data.test.ts tests/filter.test.ts tests/negated.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test tests/engine.test.ts tests/remap.test.ts tests/extrasummons.test.ts tests/session.test.ts tests/embed.test.ts tests/scripts-data.test.ts tests/filter.test.ts tests/negated.test.ts tests/video.test.ts",
     "bench": "node --experimental-strip-types --no-warnings benchmarks/pool.ts",
     "dev:external": "vite demo-external --port 5174 --strictPort",
     "dev:embed": "vite --port 5175 --strictPort",
