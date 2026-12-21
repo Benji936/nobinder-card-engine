@@ -6,6 +6,7 @@ import { capture, forward, play, rewind } from "./anim.ts";
 import { optionalChain, wantOf } from "../engine/remap.ts";
 import { ATTRS, FRAMES, RACES as RACE_BITS, SUBS, TRAITS, archIndex, chips, empty, isActive, matches, toggle, without, type Filter } from "./filter.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
+import { stepWindows, windowSummary, shortName } from "./interrupts.ts";
 import { actOf, connect, outsideCards, parseOrigins, zonesOf, type Bridge, type ComboStep } from "./embed.ts";
 installThumbFallback();
 /** embed.html: NoBinder's deck in a cross-origin iframe (src/sim/embed.ts). The deck and format are locked, saves go to the parent. */
@@ -401,9 +402,25 @@ function renderOpp() {
   $("opp").innerHTML = `<span class="lbl">Opponent</span>
     ${o.field.map((p, i) => chip(p.code, "on their field", `f${i}`)).join("")}
     ${o.activate.map((c, i) => chip(c, "activated before your turn", `a${i}`)).join("")}
-    <button type="button" class="addfg" id="addOpp">+ Floodgate or pre-turn card</button>
-    <span class="spacer"></span><span class="muted small">They never respond during your turn</span>`;
+    ${o.hand?.length ? `<span class="fg hand"><span class="when">In hand</span>${o.hand.map((c, i) => `<span class="hc" title="${esc(nm(c))}">${img(c, 22, 32)}<button type="button" data-rmopp="h${i}" aria-label="Remove ${esc(nm(c))} from their hand">✕</button></span>`).join("")}</span>` : ""}
+    <button type="button" class="addfg" id="addOpp">+ Opponent card</button>
+    <span class="spacer"></span><span class="muted small">They never respond during your turn${o.hand?.length ? "; their hand shows where they could" : ""}</span>
+    ${o.hand?.length && st ? `<p class="imap">${interruptSummary()}</p>` : ""}`;
+  $("table").classList.toggle("mapped", !!(o.hand?.length && st));
 }
+
+/** The interruption map, per step: the opponent-hand cards the engine would have let them chain (index = step number, 0 = Start). */
+const windowsNow = () => { const steps = fullSteps.length ? fullSteps : st.steps; return stepWindows(steps, groups(steps)); };
+const stepList = (ns: number[]) => ns.map((n) => (n ? String(n) : "Start")).join(", ");
+function interruptSummary() {
+  const per = windowsNow(), hit = per.filter((c) => c.length).length;
+  const rows = windowSummary(per, work.setup.opponent.hand ?? []).map(({ code, steps }) =>
+    `<span class="${steps.length ? "y" : "n"}" title="${esc(nm(code))}">${esc(shortName(nm(code)))} ${steps.length ? `✓ ${steps.length > 1 ? "steps" : "step"} ${stepList(steps)}` : "✗ never"}</span>`);
+  return `<b>They could interrupt ${hit} of ${per.length - 1} step(s)</b>${rows.join("")}`;
+}
+// on the narrow rail (no step text) only their count shows; the names stay in the step's tooltip
+const pips = (codes: number[]) => (codes.length ? `<span class="pips">${codes.map((c) => `<span class="pip">${esc(shortName(nm(c)))}</span>`).join("")}<span class="pipn" aria-hidden="true">${codes.length}</span></span>` : "");
+const pipTip = (codes: number[]) => (codes.length ? `\nYour opponent could chain: ${codes.map(nm).join(", ")}` : "");
 
 /** Engine questions (and the pile viewer, keyed "pile:<loc>") open in a modal over the field (the rest of the page goes inert); `null` closes it. */
 let dlgFor: unknown = null, dlgBack: HTMLElement | null = null;
@@ -643,15 +660,16 @@ function renderSteps() {
   const steps = fullSteps.length ? fullSteps : st.steps;
   const gs = groups(steps);
   const cur = groupOf(gs, viewAt ?? steps.length - 1);
+  const wins = work.setup.opponent.hand?.length ? stepWindows(steps, gs) : [];
   const items = gs.map((g, n) => {
     const sub = steps.slice(g.start, g.end + 1);
     const ev = sub.map((s: any) => eventSummary(s.events)).filter(Boolean).join("\n");
     const cls = `${n === cur ? "cur" : ""} ${n > cur ? "future" : ""}`;
-    if (n === 0) return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${esc(ev)}"><span class="noimg"></span><span><span class="i">Start</span><span class="t">${work.setup.hand.length} card(s) in hand${work.setup.opponent.activate.length ? ", opponent acts first" : ""}</span></span></button></li>`;
+    if (n === 0) return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${esc(ev + pipTip(wins[0] ?? []))}"><span class="noimg"></span><span><span class="i">Start</span><span class="t">${work.setup.hand.length} card(s) in hand${work.setup.opponent.activate.length ? ", opponent acts first" : ""}</span>${pips(wins[0] ?? [])}</span></button></li>`;
     const l = answerLabel(steps[g.start]);
     const details = sub.slice(1).map((s: any) => answerLabel(s).text).join(", ");
-    const tip = esc(`Step ${n}: ${l.text}${details ? `\n(${details})` : ""}${ev ? `\n${ev}` : ""}`);
-    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span></span></button><button type="button" class="rm" data-rmstep="${n}" aria-label="Remove step ${n}" title="Remove this step (the steps after it are kept when they still work)"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m2 2 6 6M8 2 2 8"/></svg></button></li>`;
+    const tip = esc(`Step ${n}: ${l.text}${details ? `\n(${details})` : ""}${ev ? `\n${ev}` : ""}${pipTip(wins[n] ?? [])}`);
+    return `<li class="step ${cls}"><button type="button" data-step="${g.end}" title="${tip}">${l.card ? img(l.card, 30, 44) : `<span class="noimg"></span>`}<span><span class="i">Step ${n}</span><span class="t">${esc(l.text)}</span>${pips(wins[n] ?? [])}</span></button><button type="button" class="rm" data-rmstep="${n}" aria-label="Remove step ${n}" title="Remove this step (the steps after it are kept when they still work)"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m2 2 6 6M8 2 2 8"/></svg></button></li>`;
   });
   const tail = st.prompt && viewAt == null ? `<li class="step next">Your next step goes here</li>` : st.ended && viewAt == null ? `<li class="step next">Turn over</li>` : "";
   $("steps").innerHTML = items.join("") + tail;
@@ -1188,14 +1206,15 @@ function deckPop() {
     combobox(el.querySelector("#cbTop") as HTMLElement, "Put a card on top of your Deck", (r) => !(r[3] & EXTRA_T), (c) => { work.setup.top.push(c); deckPop(); });
   });
 }
-let oppMode: "field" | "activate" = "field";
+let oppMode: "field" | "activate" | "hand" = "field";
 function oppPop() {
-  openPop(`<h3>Opponent card</h3><p>A floodgate stays face-up on their field all turn. A pre-turn card (like Dimension Shifter) is activated before your first action. They never do anything else.</p>
-    <span class="lbl">How it applies</span><div class="seg"><button type="button" data-oppmode="field" aria-pressed="${oppMode === "field"}">Face-up on their field</button><button type="button" data-oppmode="activate" aria-pressed="${oppMode === "activate"}">Activated before your turn</button></div>
+  openPop(`<h3>Opponent card</h3><p>A floodgate stays face-up on their field all turn. A pre-turn card (like Dimension Shifter) is activated before your first action. A card in their hand (like Ash Blossom) is never used: each step shows where the engine would have let them chain it.</p>
+    <span class="lbl">How it applies</span><div class="seg"><button type="button" data-oppmode="field" aria-pressed="${oppMode === "field"}">Face-up on their field</button><button type="button" data-oppmode="activate" aria-pressed="${oppMode === "activate"}">Activated before your turn</button><button type="button" data-oppmode="hand" aria-pressed="${oppMode === "hand"}">In their hand</button></div>
     <span class="lbl">Card</span><div id="cbOpp"></div>
     <div class="row"><button type="button" class="btn" data-close>Cancel</button></div>`, $("addOpp"), (el) => {
     combobox(el.querySelector("#cbOpp") as HTMLElement, "Search a card name", () => true, (c) => changeSetup((s) => {
       if (oppMode === "activate") { s.opponent.activate.push(c); return; }
+      if (oppMode === "hand") { (s.opponent.hand ??= []).push(c); return; }
       const t = typ(c), F = s.opponent.field;
       if (t & T.MONSTER) { const sq = [0, 1, 2, 3, 4].find((q) => !F.some((p) => p.location === "MZONE" && p.sequence === q)); if (sq != null) F.push({ code: c, location: "MZONE", sequence: sq, position: "ATK" }); }
       else { const sq = t & T.FIELD ? 5 : [0, 1, 2, 3, 4].find((q) => !F.some((p) => p.location === "SZONE" && p.sequence === q)); if (sq != null) { s.opponent.field = F.filter((p) => !(p.location === "SZONE" && p.sequence === sq)); s.opponent.field.push({ code: c, location: "SZONE", sequence: sq, position: "ATK" }); } }
@@ -1299,7 +1318,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.unf) { const k = b.dataset.unf; setFilter(without(flt, k)); ($("factive").querySelector("button") ?? $("fToggle") as HTMLElement).focus(); return; }
   if (b.id === "fClear") { setFilter(empty()); $("q").focus(); return; }
   if (b.id === "fScope") { scopeAll = !scopeAll; renderSide(); $("fScope").focus(); return; }
-  if (b.dataset.rmopp) { const i = +b.dataset.rmopp.slice(1), f = b.dataset.rmopp[0] === "f"; await changeSetup((s) => { (f ? s.opponent.field : s.opponent.activate).splice(i, 1); }); return; }
+  if (b.dataset.rmopp) { const i = +b.dataset.rmopp.slice(1), k = b.dataset.rmopp[0]; await changeSetup((s) => { (k === "f" ? s.opponent.field : k === "h" ? s.opponent.hand! : s.opponent.activate).splice(i, 1); if (!s.opponent.hand?.length) delete s.opponent.hand; }); return; }
   // top bar
   if (b.id === "fmtBtn") return fmtPop();
   if (b.id === "deckBtn") return deckPop();

@@ -1,6 +1,6 @@
 # Design: opponent interruptions (hand traps) in the combo simulator
 
-Status: design only, no code. 2026-12-21.
+Status: P1 (the map) built 2026-12-21: `opponent.hand`, `Step.windows`, `src/sim/interrupts.ts`, tests in `tests/interrupts.test.ts` (both §2.1 assumptions verified there). P2+ not started.
 Scope: going first, turn 1, as today. The opponent gets real cards that it may activate during your combo
 (Ash Blossom, Effect Veiler, Infinite Impermanence, Nibiru, Droll & Lock Bird, Ghost Belle, Maxx "C"/Mulcharmy,
 board breakers on your End Phase are discussed but are a later phase).

@@ -20,6 +20,8 @@ export interface SimSetup {
     field: Placed[];
     /** Cards they activate before your first action. Monsters/Spells go to their hand, Traps are Set. */
     activate: number[];
+    /** Cards in their hand that they never use: the sim records where the engine would let them chain (the interruption map). */
+    hand?: number[];
   };
   /** Main Deck: every Main Deck card (copies each, capped by the banlist) or a list (a real deck). */
   /** `region`: only cards released there (cards.json `ot`: 1 OCG, 2 TCG, 3 both), so a TCG format has no OCG-only card. */
@@ -74,7 +76,12 @@ export interface Step {
   prompt: Prompt | null;
   /** Engine events produced after this answer, up to the next prompt. */
   events: any[];
+  /** Opponent chain windows after this answer where the engine offered cards of `opponent.hand` (passed: nothing is used). */
+  windows?: Window[];
 }
+
+/** One opponent chain window: the n-th of its step, the `opponent.hand` cards the engine offered, the chain link it would answer. */
+export interface Window { n: number; codes: number[]; on: number | null }
 
 /** UI answers. Mapped onto OcgResponse here so the UI never needs engine enums. */
 export type Answer =
@@ -214,6 +221,8 @@ export class SimSession {
       if (trap) { while (takenS.has(sz)) sz++; d.add(c, LOC.SZONE, 1, POS.FACEDOWN_DEFENSE, sz); takenS.add(sz); }
       else d.add(c, LOC.HAND, 1);
     }
+    // the hand is not shuffled and the opponent draws nothing on turn 1, so these leave your shuffles and draws alone
+    for (const c of s.opponent.hand ?? []) d.add(c, LOC.HAND, 1);
     // Turn watchers: some scripts track the turn from the moment their first copy exists ("if a monster was Tributed
     // this turn", activity counters). A card brought in mid-duel (added to the hand, pulled into the Extra Deck) would
     // have missed what came before, so each card that could come in later and has one is here from the start: one copy
@@ -262,6 +271,7 @@ export class SimSession {
       if (p.player === 0 && prompt.type === M.SELECT_CHAIN && !prompt.forced && this.pendingActivate.length) { this.duel.respond({ type: R.SELECT_CHAIN, index: null } as any); continue; }
       if (p.player === 0 && prompt.type === M.SELECT_CHAIN && !prompt.selects.length) { this.duel.respond({ type: R.SELECT_CHAIN, index: null } as any); continue; }
       if (p.player === 1) {
+        if (prompt.type === M.SELECT_CHAIN) this.window(step, prompt);
         const auto = this.opponentAnswer(prompt);
         if (auto) { this.duel.respond(auto); continue; }
         p.opponent = true; // a pre-turn card asks its controller something: the user answers in their name
@@ -285,6 +295,15 @@ export class SimSession {
       const n = this.refilled.get(c) ?? 0;
       if (c && 1 + n < (this.cap!.get(c) ?? 1)) { this.duel.add(c, LOC.DECK, 0, POS.FACEDOWN_DEFENSE, 1); this.refilled.set(c, n + 1); }
     }
+  }
+
+  private window(step: Step, prompt: any) {
+    const hand = this.setup.opponent.hand;
+    if (!hand?.length) return;
+    const codes = [...new Set<number>(prompt.selects.map((c: any) => c.code).filter((c: number) => hand.includes(c)))];
+    if (!codes.length) return;
+    const w = (step.windows ??= []);
+    w.push({ n: w.length, codes, on: this.chain.at(-1) ?? null });
   }
 
   /** Player 1 never acts on its own: it activates the pre-turn cards at its first chance, and passes otherwise. */

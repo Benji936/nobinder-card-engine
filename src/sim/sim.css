@@ -73,10 +73,20 @@ body.busy { cursor: progress; }
 /* ---------- table ---------- */
 /* field cards follow the window: 3 rows + question + hand fit the height (414px = top 52, opponent 54, question 72, hand 176,
    padding 60), and the mat's width (2 card widths + 5 card heights, so a Defense monster fits its zone) fits between the steps and the search */
-.table { --lock-h: 0px; --card-h: clamp(64px, min(calc((100vh - 414px - var(--lock-h)) / 3), calc((100vw - var(--side-w) - var(--hist-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
+.table { --lock-h: 0px; --map-h: 0px; --card-h: clamp(64px, min(calc((100vh - 414px - var(--lock-h) - var(--map-h)) / 3), calc((100vw - var(--side-w) - var(--hist-w) - 136px) / 6.4)), 172px); --card-w: calc(var(--card-h) * .686);
   grid-area: table; container: field / inline-size; position: relative; display: grid; grid-template-rows: auto auto 1fr auto auto; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; min-width: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 40%, var(--felt-2), var(--felt) 60%, var(--bg)); }
 .opp { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px dashed var(--line); font-size: 14px; min-height: 53px; flex-wrap: wrap; }
 .opp .lbl { color: var(--opp); font-weight: 600; }
+/* one line that scrolls sideways, so the field keeps its height (--map-h) */
+.opp .imap { flex: 1 0 100%; min-width: 0; margin: 0; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: thin; white-space: nowrap; font-size: 13px; color: var(--ink-2); }
+.table.mapped { --map-h: 28px; }
+.fg.hand { gap: 2px; padding: 2px 4px 2px 8px; height: auto; min-height: 32px; flex-wrap: wrap; max-width: 100%; }
+.fg.hand .when { margin-right: 6px; white-space: nowrap; }
+.fg .hc { display: inline-flex; align-items: center; }
+.fg .hc button { padding: 2px 4px; font-size: 11px; }
+.opp .imap b { font-weight: 600; color: var(--ink); }
+.opp .imap .y { color: var(--opp); }
+.opp .imap .n { color: var(--ink-3); }
 /* the opponent's row shares the top line with the turn buttons (its right corner: clear of the restrictions and the search) */
 .table > * { grid-column: 1 / -1; }
 .table > .opp { grid-column: 1; }
@@ -254,6 +264,9 @@ body.busy .dlgwrap { pointer-events: none; }
 .step img, .step .noimg { width: 30px; height: 44px; border-radius: 2px; }
 .step .noimg { background: var(--zone); border: 1px solid var(--line); }
 .step .i { display: block; font: 700 11px/1.2 Barlow; color: var(--ink-3); }
+.step .pips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.step .pipn { display: none; min-width: 16px; text-align: center; font: 700 10px/16px Barlow; border-radius: 999px; color: #fff; background: var(--opp); }
+.step .pip { font: 600 10px/1.5 Barlow; padding: 0 5px; border-radius: 999px; color: var(--opp); background: var(--opp-soft); border: 1px solid color-mix(in srgb, var(--opp) 35%, transparent); white-space: nowrap; }
 .step { position: relative; }
 /* remove (×): inside the card's top-right corner, so it never sits on the border or on the next step. The card keeps a
    right gutter for it. Quiet until the step is hovered or focused (always shown on touch); danger wash on hover. */
@@ -527,6 +540,8 @@ kbd { font: 600 11px/18px Barlow; padding: 0 5px; border: 1px solid var(--line-2
   .steps { padding: 6px; }
   .step [data-step], .step:has(.rm) [data-step] { grid-template-columns: 1fr; justify-items: start; padding: 6px; } /* left, so the × in the corner stays off the card */
   .step [data-step] .t { display: none; }
+  .step .pip { display: none; }
+  .step .pipn { display: block; }
   .step.next { font-size: 12px; text-align: center; padding: 4px; }
 }
 @media (max-width: 1100px) {
