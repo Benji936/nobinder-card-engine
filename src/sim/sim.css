@@ -197,8 +197,10 @@ body.busy .dlgwrap { pointer-events: none; }
 .filters button:hover { border-color: var(--line-2); color: var(--ink); }
 .filters button[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--ink); }
 /* search filters: the kind pills stay one tap away; the rest folds under "Filters" and shows as removable chips */
-.filters { flex-wrap: wrap; gap: 4px; }
-.filters .ftoggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; }
+/* one line even with the count badge in the ~340px side panel */
+.filters { gap: 4px; padding-inline: 12px; }
+.filters button { padding: 0 8px; white-space: nowrap; flex-shrink: 0; }
+.filters .ftoggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .filters .ftoggle[aria-expanded="true"] { border-color: var(--line-2); color: var(--ink); background: var(--panel-2); }
 #fCount:not(:empty) { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 700; line-height: 18px; }
 .fpanel { margin: 0 16px 8px; padding: 4px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--zone); max-height: min(36vh, 340px); overflow: auto; overscroll-behavior: contain; }
