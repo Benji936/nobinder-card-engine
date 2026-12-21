@@ -102,29 +102,33 @@ with open(os.path.join(OUT, "texts.json"), "w", encoding="utf-8") as f:
 with open(os.path.join(OUT, "cards.json"), "w", encoding="utf-8") as f:
     json.dump(sorted(cards.values()), f, ensure_ascii=False, separators=(",", ":"))
 
-# Archetype names for the search filter. The cdbs hold setcodes but no names; YGOPRODeck gives each card one archetype
-# name. A setcode takes the name most of its cards agree on, read first from cards with a single setcode, then from
-# cards whose other setcodes are already named. shortcut: a setcode no card names (or under 60% agreement) is left out
-# of the filter; ship a setname table (EDOPro strings.conf) if one is vendored later.
-import collections
-arch = {c["id"]: c["archetype"] for c in ygo if c.get("archetype")}
-setnames = {}
-for _ in range(3):
-    votes = collections.defaultdict(collections.Counter)
-    for c in cards.values():
-        a = arch.get(c[0]) or arch.get(c[1])
-        if not a or not c[2]:
-            continue
-        open_ = [s for s in c[2] if s not in setnames]
-        if len(open_) == 1 and a not in (setnames[s] for s in c[2] if s in setnames):
-            votes[open_[0]][a] += 1
-    for s, cnt in votes.items():
-        a, k = cnt.most_common(1)[0]
-        if k / sum(cnt.values()) >= 0.6:
-            setnames[s] = a
+# Archetype names for the search filter. The cdbs hold setcodes but no names: EDOPro's own table (!setname lines in
+# ProjectIgnis/Distribution config/strings.conf, cached once like YGOPRODeck: delete the file to refresh) names them;
+# a setcode it lacks takes its CardScripts constant (SET_DOOM_KING -> "Doom King"). "A|B" (two names, one setcode)
+# shows as "A / B".
+import re
+STR = os.path.join(VENDOR, "ignis", "strings.conf")
+if not os.path.exists(STR):
+    os.makedirs(os.path.dirname(STR), exist_ok=True)
+    req = urllib.request.Request("https://raw.githubusercontent.com/ProjectIgnis/Distribution/master/config/strings.conf", headers={"User-Agent": "card-data-build"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(STR, "wb") as f:
+        f.write(r.read())
+named = {}
+for line in open(STR, encoding="utf-8"):
+    m = re.match(r"!setname (0x[0-9a-fA-F]+) (.+)", line.rstrip())
+    if m:
+        named[int(m[1], 16)] = m[2].strip().replace("|", " / ")
+SMALL = {"of", "the", "and", "a", "an", "in", "on", "to"}
+for line in open(os.path.join(VENDOR, "CardScripts", "archetype_setcode_constants.lua"), encoding="utf-8"):
+    m = re.match(r"SET_(\w+)\s*=\s*(0x[0-9a-fA-F]+)", line)
+    if m and int(m[2], 16) not in named:
+        w = m[1].split("_")
+        named[int(m[2], 16)] = " ".join(x.lower() if i and x.lower() in SMALL else x.capitalize() for i, x in enumerate(w))
+used = {s for c in cards.values() for s in c[2]}
+setnames = {s: named[s] for s in used if s in named}
 with open(os.path.join(OUT, "setnames.json"), "w", encoding="utf-8") as f:
     json.dump({str(k): v for k, v in sorted(setnames.items())}, f, ensure_ascii=False, separators=(",", ":"))
-print(f"archetype names for {len(setnames)} of {len({s for c in cards.values() for s in c[2]})} setcodes")
+print(f"archetype names for {len(setnames)} of {len(used)} setcodes; unnamed: {sorted(hex(s) for s in used - setnames.keys())}")
 
 cs = os.path.join(VENDOR, "CardScripts")
 scripts = {}
