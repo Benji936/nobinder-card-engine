@@ -6,6 +6,7 @@
 import type { EngineEnv } from "./core.ts";
 import { SimSession, type LogEntry, type SimSetup } from "./session.ts";
 import { heapOf } from "./history.ts";
+import { optionalChain } from "./remap.ts";
 
 /**
  * `targets`: the Extra Deck monsters it offers; null while not read yet (or the check stopped first); [] when it played
@@ -158,9 +159,7 @@ export function extraSummons(env: EngineEnv, setup: SimSetup, log: LogEntry[], a
   const ban = setup.banlist, mask = 0x4802000 | (ex.fusions ? 0 : 0x40);
   const pool = [...env.db.rows.values()].filter((r) => !r[1] && r[3] & mask && (!ban || (ban[String(r[0])] ?? 3) > 0)).map((r) => r[0]);
   const read = (s: SimSession) => {
-    // the pulled-in monsters can open a chain window the real duel lacks (Yummy★Snatchy: "Synchro Summon using monsters
-    // you control" needs a Synchro to summon): pass it to reach the Main Phase menu
-    for (let i = 0; i < 8 && s.prompt?.kind === "SELECT_CHAIN" && !s.prompt.opponent && !s.prompt.msg.forced; i++) s.answer({ t: "index", index: null });
+    for (let i = 0; i < 8 && optionalChain(s.prompt); i++) s.answer({ t: "index", index: null });
     return s.prompt?.kind === "SELECT_IDLECMD" && !s.prompt.opponent
       ? [...new Set<number>(s.prompt.msg.special_summons.filter((c: any) => c.location === 64).map((c: any) => c.code))] : [];
   };

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { nodeEngine } from "../src/node.ts";
 import { SimSession, type LogEntry, type SimSetup } from "../src/engine/session.ts";
 import { extraSummons } from "../src/engine/extrafx.ts";
+import { optionalChain } from "../src/engine/remap.ts";
 
 const { env } = await nodeEngine();
 const id = (name: string) => [...env.db.rows.values()].find((r) => r[9] === name && !r[1])![0];
@@ -51,4 +52,17 @@ test("a chain window the pulled-in monsters open is passed: Yummy★Snatchy + Co
   const r = extraSummons(env, su, log, at(su));
   assert.ok(r.includes(id("Cooky★Yummy Way")) && r.includes(id("Lollipo★Yummy Way")), `Yummy Way Synchros missing from ${r.length} results`);
   s?.destroy(); s = null;
+
+  // "Add and summon" (pullExtra): the pulled-in Synchro opens Snatchy's chain window; passing it reaches its summon
+  const way = id("Cooky★Yummy Way"), d = at(su)(log.slice(0, -1));
+  d.answer(log.at(-1)!.answer, undefined, [way]);
+  assert.ok(optionalChain(d.prompt), `expected Snatchy's chain window, got ${d.prompt?.kind}`);
+  for (let n = 0; n < 8 && optionalChain(d.prompt); n++) d.answer({ t: "index", index: null });
+  assert.equal(d.prompt?.kind, "SELECT_IDLECMD");
+  const i = d.prompt!.msg.special_summons.findIndex((x: any) => x.code === way && x.location === 64);
+  assert.ok(i >= 0, "Cooky★Yummy Way not offered after passing the chain");
+  d.answer({ t: "idle", action: "spsummon", index: i });
+  for (let n = 0; n < 20 && d.prompt && d.prompt.kind !== "SELECT_IDLECMD" && !optionalChain(d.prompt); n++) d.answer({ t: "auto" });
+  assert.ok(d.board().players[0].monsters.some((m: any) => m?.code === way), "Cooky★Yummy Way is not on the field");
+  d.destroy(); s = null;
 });

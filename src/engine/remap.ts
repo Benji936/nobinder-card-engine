@@ -4,6 +4,13 @@
 // on the new prompt (`remap`); null = that card is no longer offered there, and the combo stops before it.
 import type { Answer, Prompt } from "./session.ts";
 
+/**
+ * Your own "chain an effect?" window that you may pass. Pulling a monster into the Extra Deck can open one the duel had not
+ * offered (Yummy★Snatchy: "Synchro Summon using monsters you control" needs a Synchro to summon); the Extra Deck menu and
+ * "Add and summon" pass it to get back to the Main Phase.
+ */
+export const optionalChain = (p: Prompt | null | undefined) => p?.kind === "SELECT_CHAIN" && !p.opponent && !p.msg.forced;
+
 /** What an answer chose, by card. Answers without cards (yes/no, zones, positions) are kept as they are. */
 export type Want = { kind: string; idle?: Key; one?: Key; many?: Key[]; option?: string } | { kind: string };
 type Key = { code: number; loc: number; seq: number; desc?: string };

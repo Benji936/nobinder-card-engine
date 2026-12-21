@@ -3,7 +3,7 @@
 // The combo's log is the source of truth (localStorage): undo, going back a step and saved combos all replay it.
 import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, forward, play, rewind } from "./anim.ts";
-import { wantOf } from "../engine/remap.ts";
+import { optionalChain, wantOf } from "../engine/remap.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
 import { actOf, connect, outsideCards, parseOrigins, zonesOf, type Bridge, type ComboStep } from "./embed.ts";
 installThumbFallback();
@@ -237,10 +237,12 @@ async function removeAdded(c: number) {
 async function pullExtra(c: number, summon = true) {
   closeMenu();
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; }
-  const last = work.log.at(-1);
+  const last = work.log.at(-1), wasIdle = st?.prompt?.kind === "SELECT_IDLECMD";
   if (last) last.extra = [...(last.extra ?? []), c]; else if (work.setup.extra.mode === "list") work.setup.extra.cards.push(c);
   await rebuild(`Bringing ${nm(c)} into your Extra Deck…`);
   if (!summon) { toast(`${nm(c)} added to your Extra Deck`); return; }
+  // a chain window the new card opened (you were at the Main Phase before): pass it and go on to the summon you chose
+  for (let n = 0; n < 8 && wasIdle && optionalChain(st?.prompt); n++) await answer({ t: "index", index: null });
   const i = st?.prompt?.kind === "SELECT_IDLECMD" ? st.prompt.msg.special_summons.findIndex((x: any) => x.code === c && x.location === 64) : -1;
   if (i >= 0) await answer({ t: "idle", action: "spsummon", index: i });
   else toast(`The engine doesn't allow ${nm(c)} here (the board check is approximate). It stays in your Extra Deck.`);
