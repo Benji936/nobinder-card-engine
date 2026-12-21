@@ -27,6 +27,8 @@ const T = { MONSTER: 0x1, SPELL: 0x2, TRAP: 0x4, FUSION: 0x40, SYNCHRO: 0x2000, 
 const EXTRA_T = T.FUSION | T.SYNCHRO | T.XYZ | T.LINK;
 const nm = (c: number) => rows.get(c)?.[9] ?? `#${c}`;
 const typ = (c: number) => rows.get(c)?.[3] ?? 0;
+/** Effects negated now: the engine's STATUS_DISABLED on a face-up card that has effects (a Normal monster has none to lose). */
+const negated = (c: any) => !!(c && c.status & 0x1 && !(c.position & 0xA) && !(typ(c.code) & T.MONSTER && !(typ(c.code) & 0x20)));
 const edKind = (c: number) => (typ(c) & T.LINK ? "Link" : typ(c) & T.XYZ ? "Xyz" : typ(c) & T.SYNCHRO ? "Synchro" : "Fusion");
 const kindOf = (c: number) => (typ(c) & T.MONSTER ? (typ(c) & EXTRA_T ? "Extra Deck monster" : "Monster") : typ(c) & T.SPELL ? "Spell" : "Trap");
 const img = (c: number, w = 59, h = 86) => `<img src="${thumb(c)}" alt="" loading="lazy" width="${w}" height="${h}">`;
@@ -345,10 +347,12 @@ function cardBtn(c: any, k: string, extraCls = "") {
   const loc = +k.split(".")[1]; // board query has no location field: the key carries it
   const face = (loc === 4 || loc === 8) && c.position & 0xA; // face-down on the field (hand cards report face-down too)
   const def = c.position & 0xC && loc === 4;
+  const neg = (loc === 4 || loc === 8) && negated(c);
   const stat = loc === 4 && !face && c.attack != null ? `<span class="stat">${c.attack}${typeof c.link === "number" && c.link ? ` · L${c.link}` : typeof c.defense === "number" ? `/${c.defense}` : ""}</span>` : "";
-  return `<button type="button" class="cardbtn${act}${face ? " fd" : ""}${def ? " def" : ""} ${extraCls}" data-card="${k}" data-code="${c.code}" aria-haspopup="menu" aria-label="${esc(nm(c.code))}${face ? " (face-down)" : ""}${act ? ", has actions" : ""}">${img(c.code)}${c.overlayCards?.length ? `<b class="ov">${c.overlayCards.length}</b>` : ""}${stat}</button>`;
+  return `<button type="button" class="cardbtn${act}${face ? " fd" : ""}${def ? " def" : ""}${neg ? " neg" : ""} ${extraCls}" data-card="${k}" data-code="${c.code}" aria-haspopup="menu" aria-label="${esc(nm(c.code))}${face ? " (face-down)" : ""}${neg ? ", effects negated" : ""}${act ? ", has actions" : ""}">${img(c.code)}${neg ? NEG_BADGE : ""}${c.overlayCards?.length ? `<b class="ov">${c.overlayCards.length}</b>` : ""}${stat}</button>`;
 }
 
+const NEG_BADGE = `<b class="negb" title="Effects negated"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="6" cy="6" r="4.6"/><path d="m2.8 9.2 6.4-6.4"/></svg></b>`;
 function renderMat() {
   const P = st.board.players[0];
   const zone = (loc: 4 | 8, sq: number, label: string, cls = "") => {
@@ -397,9 +401,11 @@ function renderHand() {
 
 function renderOpp() {
   const o = work.setup.opponent;
-  const chip = (c: number, when: string, rm: string) => `<span class="fg">${img(c, 22, 32)}<span>${esc(nm(c))}</span><span class="when">${when}</span><button type="button" data-rmopp="${rm}" aria-label="Remove ${esc(nm(c))}">✕</button></span>`;
+  const B = st?.board?.players[1];
+  const onField = (p: (typeof o.field)[number]) => B?.[p.location === "MZONE" ? "monsters" : "spells"]?.[p.sequence];
+  const chip = (c: number, when: string, rm: string, neg = false) => `<span class="fg">${img(c, 22, 32)}<span>${esc(nm(c))}</span><span class="when">${when}</span>${neg ? `<span class="negt">Effects negated</span>` : ""}<button type="button" data-rmopp="${rm}" aria-label="Remove ${esc(nm(c))}">✕</button></span>`;
   $("opp").innerHTML = `<span class="lbl">Opponent</span>
-    ${o.field.map((p, i) => chip(p.code, "on their field", `f${i}`)).join("")}
+    ${o.field.map((p, i) => chip(p.code, "on their field", `f${i}`, negated(onField(p)))).join("")}
     ${o.activate.map((c, i) => chip(c, "activated before your turn", `a${i}`)).join("")}
     <button type="button" class="addfg" id="addOpp">+ Floodgate or pre-turn card</button>
     <span class="spacer"></span><span class="muted small">They never respond during your turn</span>`;
@@ -967,7 +973,7 @@ function cardMenu(el: HTMLElement, x: number, y: number) {
     const where = loc === 2 ? "Your hand" : zoneName({ controller: 0, location: loc, sequence: sq });
     const removable = loc === 2 && addedCodes().includes(c.code);
     const idle = st.prompt?.kind === "SELECT_IDLECMD";
-    openMenu(`<div class="mh">${img(c.code, 44, 64)}<div><b>${esc(nm(c.code))}</b><small>${esc(where)}</small></div></div>
+    openMenu(`<div class="mh">${img(c.code, 44, 64)}<div><b>${esc(nm(c.code))}</b><small>${esc(where)}</small>${loc !== 2 && negated(c) ? `<span class="negt">Effects negated</span>` : ""}</div></div>
       <div class="grp">${os.length ? "You can do this now" : idle ? "No action for this card right now" : "Answer the engine's question first"}</div>${menuItems(os)}
       ${removable ? `<div class="grp">Hand</div><button type="button" role="menuitem" data-unadd="${c.code}"><b>Take it out of your hand</b><span>Removes a copy you added from the search</span></button>` : ""}${cardText(c.code)}`, x, y, el);
   } else if (el.dataset.pile) openPile(+el.dataset.pile);
@@ -1415,27 +1421,46 @@ function showPeek(el: HTMLElement) {
   if (!code || !r) return hidePeek();
   const t = typ(code), lv = r[6] & 0xff;
   const stats = t & T.MONSTER ? `${t & T.LINK ? `Link-${lv}` : t & T.XYZ ? `Rank ${lv}` : `Level ${lv}`} · ATK ${r[4] < 0 ? "?" : r[4]}${t & T.LINK ? "" : ` / DEF ${r[5] < 0 ? "?" : r[5]}`}` : kindOf(code);
-  if (peek.dataset.code !== String(code)) {
-    peek.innerHTML = `<img src="${big(code)}" alt="" width="168" height="245"><div><b>${esc(nm(code))}</b><small>${esc(kindOf(code))} · ${esc(stats)}</small><p>${esc(texts[code]?.[0] ?? "")}</p></div>`;
-    peek.dataset.code = String(code);
+  const neg = el.dataset.card ? negated(cardAt(el.dataset.card)) : false, text = texts[code]?.[0] ?? "", pk = `${code}${neg ? "n" : ""}`;
+  if (peek.dataset.pk !== pk) {
+    peek.innerHTML = `<img src="${big(code)}" alt="" width="168" height="245"><div><b>${esc(nm(code))}</b><small>${esc(kindOf(code))} · ${esc(stats)}</small>${neg ? `<span class="negt">Effects negated</span>` : ""}<p>${esc(text)}</p></div>`;
+    peek.dataset.pk = pk;
+    peek.classList.toggle("long", text.length > 420); // wider, so long texts show whole instead of a tall narrow column
+    (peek.querySelector("p") as HTMLElement).scrollTop = 0;
   }
   peek.hidden = false;
   // beside the card, on the side with room; never over it
-  const a = el.getBoundingClientRect(), w = peek.offsetWidth, h = peek.offsetHeight;
-  const x = a.right + 12 + w < innerWidth ? a.right + 12 : Math.max(8, a.left - 12 - w);
-  peek.style.left = `${x}px`; peek.style.top = `${Math.max(60, Math.min(a.top, innerHeight - h - 8))}px`;
+  // a long text goes wide: above or below the card when no side has room; with no room there either, back to narrow
+  // beside it, where the text scrolls
+  const a = el.getBoundingClientRect();
+  for (;;) {
+    const w = peek.offsetWidth, h = peek.offsetHeight, right = a.right + 12 + w < innerWidth, left = a.left - 12 - w >= 8;
+    if (right || left) { peek.style.left = `${right ? a.right + 12 : a.left - 12 - w}px`; peek.style.top = `${Math.max(8, Math.min(a.top, innerHeight - h - 8))}px`; return; }
+    const y = a.top - 12 - h >= 8 ? a.top - 12 - h : a.bottom + 12 + h <= innerHeight ? a.bottom + 12 : null;
+    if (y != null || !peek.classList.contains("long")) {
+      peek.style.left = `${Math.max(8, Math.min(a.left + a.width / 2 - w / 2, innerWidth - w - 8))}px`; peek.style.top = `${y ?? Math.max(8, innerHeight - h - 8)}px`; return;
+    }
+    peek.classList.remove("long"); delete peek.dataset.pk; // narrow for this card; rebuilt (wide) next time
+  }
 }
 function hidePeek() { clearTimeout(peekT); peek.hidden = true; }
 const hoverable = matchMedia("(hover: hover)");
 document.addEventListener("mouseover", (e) => {
   if (!hoverable.matches) return;
-  const el = (e.target as HTMLElement).closest("[data-code],[data-card]") as HTMLElement | null;
   clearTimeout(peekT);
-  if (!el) { peekT = window.setTimeout(hidePeek, 80); return; }
+  if (peek.contains(e.target as Node)) return; // stays open under the pointer, so a long text can be scrolled
+  const el = (e.target as HTMLElement).closest("[data-code],[data-card]") as HTMLElement | null;
+  if (!el) { peekT = window.setTimeout(hidePeek, 160); return; }
   peekT = window.setTimeout(() => showPeek(el), peek.hidden ? 280 : 40);
 });
 document.addEventListener("focusin", (e) => { const el = (e.target as HTMLElement).closest?.("[data-code],[data-card]") as HTMLElement | null; if (el && el.matches(":focus-visible")) showPeek(el); else hidePeek(); });
-for (const ev of ["mousedown", "contextmenu", "scroll", "keydown"]) document.addEventListener(ev, (e) => { if (!(e.type === "keydown" && (e as KeyboardEvent).key === "Tab")) hidePeek(); }, true);
+for (const ev of ["mousedown", "contextmenu", "scroll", "keydown"]) document.addEventListener(ev, (e) => { if (!(e.type === "keydown" && (e as KeyboardEvent).key === "Tab") && !peek.contains(e.target as Node)) hidePeek(); }, true);
+// the wheel over the hovered card scrolls a long text in the preview instead of the page under it
+document.addEventListener("wheel", (e) => {
+  const p = peek.querySelector("p");
+  if (peek.hidden || !p || p.scrollHeight <= p.clientHeight || peek.contains(e.target as Node) || !(e.target as HTMLElement).closest?.("[data-code],[data-card]")) return;
+  p.scrollTop += e.deltaY; e.preventDefault();
+}, { passive: false });
 
 // tokens (and a few new cards) have no image: show their name on a plain card instead of a broken image
 document.addEventListener("error", (e) => {

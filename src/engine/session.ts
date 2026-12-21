@@ -356,7 +356,7 @@ export class SimSession {
   /** Board for both players: every zone the UI draws. */
   board() {
     const core = this.env.core, h = this.duel.handle;
-    const FLAGS = 0x1 | 0x2 | 0x10 | 0x20 | 0x100 | 0x200 | 0x10000 | 0x800000; // code position level rank atk def overlay link (TYPE=0x8 breaks the 0.1.7 parser)
+    const FLAGS = 0x1 | 0x2 | 0x10 | 0x20 | 0x100 | 0x200 | 0x10000 | 0x80000 | 0x800000; // code position level rank atk def overlay status link (TYPE=0x8 breaks the 0.1.7 parser)
     const q = (controller: 0 | 1, location: number) =>
       core.duelQueryLocation(h, { flags: FLAGS, controller, location } as any).map((c: any, sequence: number) => (c && c.code !== undefined ? plain({ ...c, sequence }) : null));
     const side = (p: 0 | 1) => ({

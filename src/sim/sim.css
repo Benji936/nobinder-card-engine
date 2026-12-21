@@ -333,12 +333,23 @@ body.busy .dlgwrap { pointer-events: none; }
 .toast button:hover { background: var(--primary-hover); }
 .toast button { border: 0; background: var(--primary); color: var(--on-primary); font-weight: 700; padding: 4px 10px; border-radius: var(--r-s); }
 /* preview of the hovered (or focused) card */
-.peek { position: fixed; z-index: var(--z-toast); width: min(400px, calc(100vw - 16px)); display: grid; grid-template-columns: 168px 1fr; gap: 12px; padding: 10px; border-radius: var(--r-m); background: var(--pop); border: 1px solid var(--line-2); box-shadow: 0 16px 40px rgba(0, 0, 0, .6); pointer-events: none; }
+.peek { position: fixed; z-index: var(--z-toast); width: min(400px, calc(100vw - 16px)); display: grid; grid-template-columns: 168px 1fr; gap: 12px; padding: 10px; border-radius: var(--r-m); background: var(--pop); border: 1px solid var(--line-2); box-shadow: 0 16px 40px rgba(0, 0, 0, .6); max-height: calc(100vh - 16px); align-items: start; }
+.peek.long { width: min(620px, calc(100vw - 16px)); }
+.peek > div { display: flex; flex-direction: column; max-height: calc(100vh - 36px); min-height: 0; }
 .peek[hidden] { display: none; }
 .peek img { width: 168px; height: 245px; border-radius: 6px; background: var(--zone); }
 .peek b { display: block; font: 700 16px/1.2 "Barlow Semi Condensed"; }
 .peek small { display: block; color: var(--ink-3); margin: 2px 0 6px; }
-.peek p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); max-height: 205px; overflow: hidden; white-space: pre-line; }
+/* the whole text: scrolls (wheel over the card, or over the preview) only when even the wide preview can't hold it */
+.peek p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); min-height: 0; overflow: auto; overscroll-behavior: contain; white-space: pre-line; padding-right: 4px; }
+/* effects negated (engine STATUS_DISABLED): drained art and a rose no-entry badge; the same words in the preview and the opponent bar */
+.cardbtn.neg img { filter: grayscale(.8) brightness(.8); }
+.cardbtn .negb { position: absolute; top: 3px; left: 3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 999px; background: var(--opp); color: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .55); }
+.cardbtn .negb svg { width: 12px; height: 12px; }
+.negt { align-self: flex-start; margin: 0 0 6px; padding: 1px 7px; border-radius: 999px; background: var(--opp-soft); border: 1px solid var(--opp); color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.fg .negt { margin: 0; }
+.mh .negt { display: inline-block; margin: 4px 0 0; }
+@media (max-width: 600px) { .cardbtn .negb { width: 13px; height: 13px; top: 2px; left: 2px; } .cardbtn .negb svg { width: 9px; height: 9px; } }
 /* what an answer did (anim.ts) */
 .fly { position: fixed; z-index: 60; pointer-events: none; border-radius: 4px; overflow: hidden; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); will-change: transform; }
 .fly img, .fly .back { width: 100%; height: 100%; display: block; object-fit: cover; }
