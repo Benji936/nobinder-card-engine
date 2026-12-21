@@ -35,7 +35,7 @@ const fresh = (setup: SimSetup) => new SimSession(env!, setup);
 function state(s: SimSession, ms: number) {
   return {
     prompt: s.prompt, ended: s.ended, diverged: s.diverged,
-    steps: s.steps.map((st) => ({ answer: st.answer, prompt: st.prompt, events: st.events })),
+    steps: s.steps.map((st) => ({ answer: st.answer, prompt: st.prompt, events: st.events, windows: st.windows })),
     log: s.getLog(), board: s.board(), hints: s.hints, deckSize: s.deckSize, errors: s.duel.errors.filter((e) => !e.startsWith("missing script")).slice(-5), // vanilla cards have no script
     timing: { ms: Math.round(ms), createMs: Math.round(s.timing.createMs), lastStepMs: Math.round(s.timing.lastStepMs) },
   };
