@@ -119,7 +119,8 @@ let worker: Worker;
 let seq = 0;
 const waiting = new Map<number, (m: any) => void>();
 function spawn() {
-  worker = new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
+  // embedded, the host says which cards before any script is fetched
+  worker = new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module", name: EMBED ? "sim" : "all" });
   worker.onmessage = (e) => { const f = waiting.get(e.data.id); waiting.delete(e.data.id); f?.(e.data); };
 }
 spawn();
@@ -180,7 +181,8 @@ async function answer(a: Answer) {
   picks = []; closePile();
   if (r.error) {
     lastError = r.error === "TIMEOUT" ? "That step did not finish in time and was rolled back." : `Engine error: ${r.error}`;
-    busy(null); await rebuild(); return;
+    const why = lastError;
+    busy(null); await rebuild(); lastError ||= why; renderAsk(); return;
   }
   // what this answer did, animated: rects are read from the board still on screen, then the new one is drawn
   const events = from >= 0 ? r.state.steps.slice(from).flatMap((x: any) => x.events) : [];
@@ -924,7 +926,7 @@ let fxSeq = 0;
 function fxPost(msg: any, on: (d: any) => void) {
   if (fxStarted && Date.now() - fxStarted > 120_000) { fxWorker?.terminate(); fxWorker = null; fxHandlers.clear(); }
   if (!fxWorker) {
-    fxWorker = new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module" });
+    fxWorker = new Worker(new URL("./sim.worker.ts", import.meta.url), { type: "module", name: "all" });
     fxWorker.onmessage = (e) => { if (!e.data.partial) { fxStarted = 0; } const h = fxHandlers.get(e.data.id); if (h) { if (!e.data.partial) fxHandlers.delete(e.data.id); h(e.data); } };
   }
   const id = ++fxSeq; fxStarted = Date.now(); fxHandlers.set(id, on);

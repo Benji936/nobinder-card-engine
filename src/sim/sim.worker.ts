@@ -7,26 +7,46 @@ import { SimSession, type Answer, type LogEntry, type SimSetup } from "../engine
 import { extraEffects, extraSummons, stubProcedures } from "../engine/extrafx.ts";
 import { History, heapOf } from "../engine/history.ts";
 import { remap, type Want } from "../engine/remap.ts";
-import { loadScripts } from "../scripts-data.ts";
+import { fetchScript, loadScripts } from "../scripts-data.ts";
+import { ScriptStore, scriptNames } from "../engine/scripts.ts";
 
 const DATA = `${import.meta.env.BASE_URL}data/`;
 let env: EngineEnv | null = null;
 let session: SimSession | null = null;
 let history: History | null = null, sessionKey = "";
 
+let store: ScriptStore, loadAll: () => Promise<void>;
+
 async function init(): Promise<EngineEnv> {
   const version = await (await fetch(`${DATA}version.json`, { cache: "no-cache" })).json();
-  const cache = await caches.open(`nbce-${version.build}-${version["ocgcore-wasm"].slice(0, 12)}`);
-  const json = async (url: string) => { let r = await cache.match(url); if (!r) { r = await fetch(url); await cache.put(url, r.clone()); } return r.json(); };
-  const [rows, scripts, wasm] = await Promise.all([
-    json(`${DATA}cards.json`), loadScripts(version, DATA, json),
-    (async () => { let r = await cache.match(wasmUrl); if (!r) { r = await fetch(wasmUrl); await cache.put(wasmUrl, r.clone()); } return r.arrayBuffer(); })(),
-  ]);
-  const env = await loadEngine(wasm, new CardDB(rows), (n) => scripts[n] ?? null);
+  const name = `nbce-${version.build}-${version["ocgcore-wasm"].slice(0, 12)}`;
+  const cache = await caches.open(name);
+  // older card data is never read again
+  void caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("nbce-") && k !== name).map((k) => caches.delete(k)))).catch(() => {});
+  const get = async (url: string) => {
+    let r = await cache.match(url);
+    if (!r) { r = await fetch(url); if (!r.ok) throw new Error(`${url} didn't download (${r.status})`); await cache.put(url, r.clone()); }
+    return r;
+  };
+  const json = async (url: string) => (await get(url)).json();
+  const dir = version.scriptDir ? `${DATA}${version.scriptDir}/` : null; // only a build has the scripts one by one
+  const [rows, shared, wasm] = await Promise.all([json(`${DATA}cards.json`), dir ? json(`${dir}shared.json`) : {}, get(wasmUrl).then((r) => r.arrayBuffer())]);
+  store = new ScriptStore(shared, (n) => fetchScript(`${dir}${n}`));
+  let all: Promise<void> | null = null;
+  loadAll = () => (all ??= loadScripts(version, DATA, json).then((x) => store.fill(x)).catch((e) => { all = null; throw e; }));
+  onlyDecks = !!dir;
+  const env = await loadEngine(wasm, new CardDB(rows), store.read);
   stubProcedures(env); // only acts during an Extra Deck effect check: duels keep the reader they start with
   return env;
 }
+let onlyDecks = false;
 const ready = init();
+// a page that opens on every card says so in the worker's name: its scripts start downloading at once
+if (self.name === "all") ready.then(() => loadAll()).catch(() => {}); // a failure is reported by the first request
+/** The scripts a duel on this setup needs before it starts: the deck's own, or all of them. */
+const scriptsFor = (setup: SimSetup) => (setup.deckOnly && onlyDecks ? store.need(scriptNames(env!.db, setup)) : loadAll());
+/** Engine work, done again from a fresh duel when it needed a script that wasn't here yet. */
+const settled = <T>(run: () => T) => store.settle(run, () => { session?.destroy(); session = null; history = null; sessionKey = ""; });
 
 const keyOf = (setup: SimSetup) => JSON.stringify(setup);
 
@@ -52,6 +72,7 @@ self.onmessage = async (ev: MessageEvent) => {
   try {
     env ??= await ready;
     let ok = true;
+    if (setup) await scriptsFor(setup);
     if (op === "summons") {
       // every Extra Deck monster the combo's duel could summon now: runs in the effect-check worker, on its own duel
       const summons = extraSummons(env, setup!, log!, (L) => { goTo(setup!, L); return session!; });
@@ -73,25 +94,29 @@ self.onmessage = async (ev: MessageEvent) => {
     }
     if (op === "remap") {
       // a step was removed: go to the answers before it, then play the later ones matched by the card they chose
-      goTo(setup!, log ?? []);
-      let kept = 0;
-      for (const e of rest!) {
-        const a = session!.prompt && remap(session!.prompt, e.answer, e.want);
-        if (!a || !session!.answer(a, e.adds, e.extra)) break;
-        history?.answered(session!, true); kept++;
-      }
+      const kept = await settled(() => {
+        goTo(setup!, log ?? []);
+        let n = 0;
+        for (const e of rest!) {
+          const a = session!.prompt && remap(session!.prompt, e.answer, e.want);
+          if (!a || !session!.answer(a, e.adds, e.extra)) break;
+          history?.answered(session!, true); n++;
+        }
+        return n;
+      });
       postMessage({ id, ok, kept, state: state(session!, performance.now() - t0) });
       return;
     }
     if (op === "start" || op === "replay") {
-      goTo(setup!, log ?? [], true);
+      await settled(() => goTo(setup!, log ?? [], true));
       postMessage({ id, ok, state: state(session!, performance.now() - t0) });
       setTimeout(() => recordLast?.(), 0); // after the reply is delivered: off the user's wait (adding a card)
     } else {
       if (!session) throw new Error("no session");
-      ok = session.answer(answer!);
-      postMessage({ id, ok, state: state(session, performance.now() - t0) });
-      if (ok) history?.answered(session, true); // after the reply: off the user's wait
+      const at = session.setup, before = session.getLog();
+      ok = await settled(() => { if (!session) goTo(at, before); return session!.answer(answer!); });
+      postMessage({ id, ok, state: state(session!, performance.now() - t0) });
+      if (ok) history?.answered(session!, true); // after the reply: off the user's wait
     }
   } catch (e: any) {
     postMessage({ id, error: String(e?.message ?? e) });
