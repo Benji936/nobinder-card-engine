@@ -15,6 +15,15 @@ export function splitScripts(scripts: Record<string, string>, maxBytes: number):
   return parts;
 }
 
+/** One card's script from the build's script folder; null when the card has none. Throws when the download failed. */
+export async function fetchScript(url: string): Promise<string | null> {
+  const r = await fetch(url);
+  // a host without a 404 page answers a missing file with its home page
+  if (r.status === 404 || (r.ok && r.headers.get("content-type")?.includes("html"))) return null;
+  if (!r.ok) throw new Error(`${url} didn't download (${r.status})`);
+  return r.text();
+}
+
 /** All scripts: the parts listed in version.json, merged, else the whole scripts.json. `json` fetches (and caches) one file. */
 export async function loadScripts(version: { scriptParts?: string[] }, data: string, json: (url: string) => Promise<any>): Promise<Record<string, string>> {
   if (!version.scriptParts?.length) return json(`${data}scripts.json`);

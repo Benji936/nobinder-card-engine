@@ -22,6 +22,17 @@ Needs `public/data/` (`npm run data`).
 - **Deck locked.** The Main and Extra Deck are the lists from `sim:open` (SimSetup `main`/`extra` `mode:"list"`, no
   extra Fusion Monsters). The region and banlist come from `format`. There is no deck, format or "My combos" picker.
   An empty hand offers "Draw 5 from your deck"; the card search on the right still adds any card to the hand (not a step).
+- **Deck-only** (`cards:"deck"` in `sim:open`; missing or `"all"` = every card). The search lists the Main Deck, with the
+  copies left; there are no opponent cards, no Extra Deck additions and no "not in your Extra Deck" suggestions. A card
+  added later joins the opening hand: the copy leaves the Deck and every step is played again. If a step no longer fits,
+  nothing changes and the screen says which step. `SimSession` refuses anything else (`src/engine/deckonly.ts`). A saved
+  combo that uses more than the deck opens as a replay. `mode:"free"` is ignored with `cards:"deck"`.
+  This is a plan rule for the host's screen, not a security boundary: `sim.html` is public and has every card.
+- **Buttons the host can offer** (`offers` in `sim:open`): `"import"` shows Import deck in the top bar and posts
+  `sim:import`; `"plans"` shows See plans under the deck-only search and posts `sim:plans`. The host answers an import
+  with a new `sim:open`.
+- **Loading.** The deck's own scripts and the shared ones load first (`data/s/<hash>/`); any other script the core asks
+  for is fetched when it asks. "Show"-type checks on every card load the whole set in the background.
 - **Save** (top bar) opens a small form: the name, and the cards the combo uses beyond the deck list (each copy over
   what the list holds: cards added from the search, Extra Deck monsters brought in). Ticked ones are sent in `adds`
   (`+ Main` or `+ Extra` is shown by card type; NoBinder places them by type). The iframe posts `sim:save` and waits for
