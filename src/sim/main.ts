@@ -1644,7 +1644,7 @@ function embedOutside(): [number, number, boolean][] {
 }
 function embedSavePop() {
   const outside = embed.free || embed.ownSetup ? [] : embedOutside();
-  openPop(`<h3>Save combo</h3><p>Saves your hand, the opponent's cards and all ${work.log.length} answers ${embed.free ? "to one of your decks in NoBinder: you pick the deck next" : "to this deck in NoBinder"}.</p>
+  openPop(`<h3>Save combo</h3><p>Saves your hand${work.setup.deckOnly ? "" : ", the opponent's cards"} and all ${work.log.length} answers ${embed.free ? "to one of your decks in NoBinder: you pick the deck next" : "to this deck in NoBinder"}.</p>
     <label for="cname">Name</label><input id="cname" type="text" value="${esc(work.name || embed.name || "Combo")}">
     ${outside.length ? `<span class="lbl">Cards from outside your deck</span><p class="small muted">Tick the ones to add to your deck list.</p><ul class="savepick">${outside.map(([c, k, x]) => `<li><label><input type="checkbox" data-addcard="${c}" data-n="${k}">${img(c, 22, 32)}<span>${esc(nm(c))}${k > 1 ? ` ×${k}` : ""}</span></label><span class="small muted">+ ${x ? "Extra" : "Main"}</span></li>`).join("")}</ul>` : ""}
     <p class="err" id="saveErr" role="alert"></p>
