@@ -5,6 +5,7 @@ import type { OcgMessage, OcgResponse } from "ocgcore-wasm";
 import { Duel, LOC, TYPE, type EngineEnv } from "./core.ts";
 import { defaultResponse } from "./player.ts";
 import { catalogueFor } from "../api.ts";
+import { deckOnlyProblem } from "./deckonly.ts";
 
 export type Pos = "ATK" | "DEF" | "SET";
 export interface Placed { code: number; location: "MZONE" | "SZONE"; sequence: number; position: Pos }
@@ -41,6 +42,8 @@ export interface SimSetup {
   banlist: Record<string, number> | null;
   /** Codes to put on top of the Deck, first = top card. Turns Deck shuffling off for the whole duel. */
   top: number[];
+  /** Only the deck's own copies can be used (deckonly.ts). The host decides it each time a combo opens. */
+  deckOnly?: boolean;
 }
 
 /**
@@ -152,6 +155,8 @@ export class SimSession {
   hints: [number, number][] = [];
 
   constructor(env: EngineEnv, setup: SimSetup) {
+    const problem = deckOnlyProblem(setup);
+    if (problem) throw new Error(problem);
     this.env = env;
     this.setup = setup;
     this.pendingActivate = [...setup.opponent.activate];
@@ -233,6 +238,7 @@ export class SimSession {
 
   /** Cards not in your Deck or Extra Deck from the start (so they could be brought in later) whose script registers a turn watcher. */
   private lateWatchers(main: number[], extra: number[]): number[] {
+    if (this.setup.deckOnly) return []; // nothing can be brought in later
     const s = this.setup, have = new Set([...main, ...extra, ...s.hand, ...s.field.map((p) => p.code), ...s.grave, ...s.banished]);
     const zones = [...(s.main.mode === "list" ? ["DECK" as const] : []), ...(s.extra.mode === "list" ? ["EXTRA" as const] : [])];
     return zones.flatMap((z) => catalogueFor(this.env, z)).filter((c) => !have.has(c) && this.allowed(c, new Map()) > 0 && WATCHER.test(this.env.scripts(`c${c}.lua`) ?? ""));
@@ -324,6 +330,7 @@ export class SimSession {
   /** Answer the current prompt. Returns false (and keeps the prompt, flagged retry) if the engine refused it. */
   answer(a: Answer, adds?: number[], extra?: number[]): boolean {
     if (!this.prompt) throw new Error("no prompt to answer");
+    if (this.setup.deckOnly && (adds?.length || extra?.length)) throw new Error("Deck-only: cards can't be brought in");
     const p = this.prompt;
     const sig = promptSignature(p);
     this.duel.respond(a.t === "auto" ? defaultResponse(p.msg) : toResponse(p, a));
