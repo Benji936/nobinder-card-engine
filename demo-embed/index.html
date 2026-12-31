@@ -20,8 +20,10 @@
   <label>Engine origin <input id="engineOrigin" size="26"></label>
   <button id="load">Load the simulator</button>
   <button id="openNew" disabled>sim:open (new combo)</button>
+  <button id="openDeck" disabled>sim:open (deck-only)</button>
   <button id="openFree" disabled>sim:open (free, no deck)</button>
   <button id="openSaved" disabled>sim:open (last saved, edit)</button>
+  <button id="openSavedDeck" disabled>sim:open (last saved, deck-only)</button>
   <button id="replaySaved" disabled>sim:open (last saved, replay)</button>
   <label><input type="checkbox" id="refuse"> refuse the next save</label>
   <span id="dirty"></span>
@@ -47,13 +49,13 @@
   const format = { region: "TCG", banlist: { "23434538": 1, "25311006": 2 } };
 
   const send = (m) => { frame.contentWindow.postMessage({ ...m, v: 1 }, engineOrigin); log(`→ ${m.type}`); }; // never "*"
-  const open = (combo, mode) => send({ type: "sim:open", deck, format, combo, mode, locale: "en", name: "Snake-Eye Fiendsmith" });
+  const open = (combo, mode, cards = "all") => send({ type: "sim:open", deck, format, combo, mode, cards, offers: ["import", "plans"], locale: "en", name: "Snake-Eye Fiendsmith" });
 
   window.addEventListener("message", (ev) => {
     if (ev.origin !== engineOrigin || ev.source !== frame.contentWindow) return; // only our engine
     const m = ev.data;
     if (m?.v !== 1) return;
-    if (m.type === "sim:ready") { log("← sim:ready"); document.querySelectorAll("button[id^=open], #replaySaved").forEach((b) => (b.disabled = !["openNew", "openFree"].includes(b.id) && !saved)); open(null, "edit"); return; }
+    if (m.type === "sim:ready") { log("← sim:ready"); document.querySelectorAll("button[id^=open], #replaySaved").forEach((b) => (b.disabled = !["openNew", "openFree", "openDeck"].includes(b.id) && !saved)); open(null, "edit", location.hash === "#deck" ? "deck" : "all"); return; } // #deck: the first open is deck-only
     if (m.type === "sim:loading") { log(`← sim:loading ${m.phase} ${m.pct}%`); return; }
     if (m.type === "sim:dirty") { document.getElementById("dirty").textContent = m.dirty ? "● unsaved changes" : ""; log(`← sim:dirty ${m.dirty}`); return; }
     if (m.type === "sim:save") {
@@ -61,7 +63,7 @@
       log({ "←": "sim:save", requestId: m.requestId, adds: m.adds, name: m.combo.name, hand: m.combo.hand, steps: m.combo.steps, board: m.combo.board, gy: m.combo.gy, log: `${m.combo.log.length} answers` });
       const refuse = document.getElementById("refuse");
       if (refuse.checked) { refuse.checked = false; send({ type: "sim:saved", requestId: m.requestId, ok: false, message: "Test: the host refused this save." }); return; }
-      saved = m.combo; document.getElementById("openSaved").disabled = document.getElementById("replaySaved").disabled = false;
+      saved = m.combo; document.getElementById("openSavedDeck").disabled = document.getElementById("openSaved").disabled = document.getElementById("replaySaved").disabled = false;
       send({ type: "sim:saved", requestId: m.requestId, ok: true });
       return;
     }
@@ -76,6 +78,8 @@
     frame.src = `${engineOrigin}/embed.html`;
   };
   document.getElementById("openNew").onclick = () => open(null, "edit");
+  document.getElementById("openDeck").onclick = () => { frame.hidden = false; open(null, "edit", "deck"); };
+  document.getElementById("openSavedDeck").onclick = () => { frame.hidden = false; open(saved, "edit", "deck"); };
   // free mode: no deck; NoBinder asks which deck to save into (the combo then carries free: true)
   document.getElementById("openFree").onclick = () => { frame.hidden = false; send({ type: "sim:open", mode: "free", combo: null, locale: "en", name: "" }); };
   document.getElementById("openSaved").onclick = () => { frame.hidden = false; open(saved, "edit"); };

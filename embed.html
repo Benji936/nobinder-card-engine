@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Combo simulator</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="./fonts/fonts.css">
 <link rel="stylesheet" href="/src/sim/sim.css">
 <style>
   /* embedded in NoBinder: the deck and format are NoBinder's, so they are labels, not pickers */
@@ -38,6 +36,7 @@
     <button type="button" class="chip" id="autoPos" aria-pressed="false" title="Auto: Special Summons are placed face-up in Attack Position (Defense when Attack isn't allowed) without asking. Normal Summons still ask."><span class="k">Summon<span class="k-long"> position</span></span><b id="autoPosVal">Ask</b></button>
     <span class="spacer"></span>
     <span class="status" id="status" role="status"></span>
+    <button type="button" class="btn" id="importBtn" title="Practise with another deck list" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2v8M5 7l3 3 3-3M3 13h10"/></svg>Import deck</button>
     <button type="button" class="btn" id="undo" title="Ctrl+Z"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4 2 7l3 3M2 7h8a4 4 0 0 1 0 8H8"/></svg>Undo</button>
     <button type="button" class="btn" id="restart">Restart turn</button>
     <button type="button" class="btn" id="showBtn" title="Play the combo from the start, without the editing tools"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>Show</button>

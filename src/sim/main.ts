@@ -5,6 +5,7 @@ import type { Answer, LogEntry, Prompt, SimSetup } from "../engine/session.ts";
 import { capture, forward, play, rewind } from "./anim.ts";
 import { openVideoDialog, type Shot } from "./record.ts";
 import { optionalChain, wantOf } from "../engine/remap.ts";
+import { deckOnlyProblem } from "../engine/deckonly.ts";
 import { ATTRS, FRAMES, RACES as RACE_BITS, SUBS, TRAITS, archIndex, chips, empty, isActive, matches, toggle, without, type Filter } from "./filter.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
 import { stepWindows, windowSummary, shortName } from "./interrupts.ts";
@@ -223,8 +224,30 @@ function setSide(open: boolean, focus = true) {
   if (focus) (open ? $("q") : $("sideOpen")).focus();
 }
 
+/**
+ * Deck-only: a card joins (or leaves) the opening hand, so its copy comes out of the Deck. Every answer is played again,
+ * matched by the card it chose; nothing changes unless all of them still fit.
+ */
+async function changeHand(hand: number[], c: number, done: string) {
+  const at = viewAt, prev = { setup: work.setup, log: work.log, steps: fullSteps }, setup = { ...work.setup, hand };
+  const rest = work.log.map((l, j) => ({ answer: l.answer, want: wantOf(fullSteps[j + 1].prompt, l.answer) }));
+  busy(rest.length ? "Replaying your steps…" : "Dealing your hand…");
+  const r = await call({ op: "remap", setup: effective(setup), log: [], rest });
+  if (r.error || r.kept < rest.length) {
+    busy(null); await rebuild();
+    const w: any = rest[r.kept ?? 0]?.want, k = w?.idle ?? w?.one ?? w?.many?.[0], n = groups(prev.steps).findIndex((g) => g.start <= r.kept + 1 && r.kept + 1 <= g.end);
+    lastError = r.error ? `${nm(c)}: ${r.error === "TIMEOUT" ? "the engine did not answer in time" : r.error}. Nothing changed.`
+      : `Nothing changed: ${k?.code === c ? `step ${n} uses that copy of ${nm(c)}` : `step ${n}${k ? ` (${nm(k.code)})` : ""} would no longer work`}. Remove step ${n} first.`;
+    renderAsk(); return;
+  }
+  work.setup = setup; st = r.state; work.log = st.log; fullSteps = st.steps; picks = []; lastError = ""; viewAt = null; work.updated = Date.now(); save(); busy(null);
+  if (at != null && at < work.log.length) { viewAt = at; await rebuild("Back to the step you were on…"); } else render();
+  toast(done);
+}
+
 /** Put a card in your hand without making a step: it rides on the last answer (or the starting hand) and is replayed. */
 async function addToHand(c: number) {
+  if (work.setup.deckOnly) return changeHand([...work.setup.hand, c], c, `${nm(c)} added to your opening hand`);
   if (viewAt != null) { work.log = work.log.slice(0, viewAt); viewAt = null; }
   const last = work.log.at(-1);
   if (last) last.adds = [...(last.adds ?? []), c]; else work.setup.hand.push(c);
@@ -233,6 +256,7 @@ async function addToHand(c: number) {
 }
 /** Take back a card added from the search (the latest copy). */
 async function removeAdded(c: number) {
+  if (work.setup.deckOnly) { const i = work.setup.hand.lastIndexOf(c); return i < 0 ? undefined : changeHand(work.setup.hand.filter((_, j) => j !== i), c, `${nm(c)} back in your Deck`); }
   for (let i = work.log.length - 1; i >= 0; i--) {
     const k = work.log[i].adds?.lastIndexOf(c) ?? -1;
     if (k >= 0) { work.log[i].adds!.splice(k, 1); work.log = work.log.slice(0, viewAt ?? work.log.length); viewAt = null; await rebuild(); return; }
@@ -399,6 +423,7 @@ function renderHand() {
   $("hand").classList.toggle("many", H.length > 7);
   $("hand").innerHTML = H.length
     ? H.map((c: any) => `<li>${cardBtn(c, `0.2.${c.sequence}`)}</li>`).join("")
+    : EMBED && !embed.free && work.log.length ? `<li class="empty">Your hand is empty. Add cards from the search on the right.</li>` // dealing a new hand would drop the steps
     : EMBED && !embed.free ? `<li class="empty">Your hand is empty. <button type="button" class="linkish" id="dealHand">Draw 5 from your deck</button>,<br>or add cards from the search on the right.</li>`
     : `<li class="empty">Your hand is empty. Add cards from the search on the right,<br>or <button type="button" class="linkish" id="example">load an example hand</button>.</li>`;
 }
@@ -412,7 +437,7 @@ function renderOpp() {
     ${o.field.map((p, i) => chip(p.code, "on their field", `f${i}`, negated(onField(p)))).join("")}
     ${o.activate.map((c, i) => chip(c, "activated before your turn", `a${i}`)).join("")}
     ${o.hand?.length ? `<span class="fg hand"><span class="when">In hand</span>${o.hand.map((c, i) => `<span class="hc" title="${esc(nm(c))}">${img(c, 22, 32)}<button type="button" data-rmopp="h${i}" aria-label="Remove ${esc(nm(c))} from their hand">✕</button></span>`).join("")}</span>` : ""}
-    <button type="button" class="addfg" id="addOpp">+ Opponent card</button>
+    ${work.setup.deckOnly ? "" : `<button type="button" class="addfg" id="addOpp">+ Opponent card</button>`}
     <span class="spacer"></span><span class="muted small">They never respond during your turn${o.hand?.length ? "; their hand shows where they could" : ""}</span>
     ${o.hand?.length && st ? `<p class="imap">${interruptSummary()}</p>` : ""}`;
   $("table").classList.toggle("mapped", !!(o.hand?.length && st));
@@ -822,10 +847,11 @@ function renderSide() {
   const P = st?.board.players[0];
   const inPlay = (c: number) => (P ? [...P.hand, ...P.monsters, ...P.spells, ...P.grave, ...P.banished].filter((x: any) => x && x.code === c).length : 0);
   list.innerHTML = out.slice(0, SHOWN).map((r) => {
-    const lim = limitOf(r[0]), used = inPlay(r[0]), full = used >= lim;
-    return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used ? ` · ${used} in play` : ""}${offRegion(r) ? ` · <span class="lim" title="The card data lists it for the ${offRegion(r) === "TCG" ? "OCG" : "TCG"} only, so your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"} leaves it out: effects can't find it there. Add it from here, or pick the Worlds format.">Not in your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"}</span>` : ""}</div></div>
+    const only = work.setup.deckOnly, copies = (l: number[]) => l.filter((c) => c === r[0]).length;
+    const lim = only ? copies((work.setup.main as { cards: number[] }).cards) : limitOf(r[0]), used = only ? copies(work.setup.hand) : inPlay(r[0]), full = used >= lim;
+    return `<li>${img(r[0], 36, 52)}<div><div class="nm">${esc(r[9])}</div><div class="meta">${kindOf(r[0])}${only ? ` · ${used} of ${lim} in your opening hand` : lim < 3 ? ` · <span class="lim">${lim === 0 ? "Forbidden" : lim === 1 ? "Limited" : "Semi-Limited"}</span>` : ""}${used && !only ? ` · ${used} in play` : ""}${offRegion(r) ? ` · <span class="lim" title="The card data lists it for the ${offRegion(r) === "TCG" ? "OCG" : "TCG"} only, so your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"} leaves it out: effects can't find it there. Add it from here, or pick the Worlds format.">Not in your ${offRegion(r)} ${r[3] & EXTRA_T ? "Extra Deck" : "Deck"}</span>` : ""}</div></div>
       ${r[3] & EXTRA_T ? `<button type="button" data-addx="${r[0]}" ${!canAdd ? "disabled" : ""} title="${canAdd ? "Add to your Extra Deck, for effects that use it" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your Extra Deck">Extra</button>`
-        : `<button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? `${esc(banlistName)} allows ${lim}` : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button>`}</li>`;
+        : `<button type="button" data-add="${r[0]}" ${full || !canAdd ? "disabled" : ""} title="${full ? (only ? `Your deck has ${lim}` : `${esc(banlistName)} allows ${lim}`) : canAdd ? "Add to your hand" : "Answer the engine's question first"}" aria-label="Add ${esc(r[9])} to your hand">Add</button>`}</li>`;
   }).join("") + (out.length > SHOWN ? `<li class="note">Showing the first ${SHOWN}. Type more of the name or add a filter.</li>` : "")
     || `<li class="note">No card matches${q ? ` “${esc(q)}”` : ""}${on ? " with these filters" : ""}${deckCodes ? " in your deck" : ""}.</li>`;
 }
@@ -836,6 +862,7 @@ let flt: Filter = empty(), archs = new Map<string, number[]>(), scopeAll = false
 /** Deck mode searches the deck's own cards first; "Every card" widens it. Null = every card. */
 function deckScope(): number[] | null {
   const s = work.setup;
+  if (s.deckOnly && s.main.mode === "list") return [...new Set(s.main.cards)]; // the Extra Deck is already in play
   if (scopeAll || s.main.mode !== "list") return null;
   return [...new Set([...s.main.cards, ...(s.extra.mode === "list" ? s.extra.cards : [])])];
 }
@@ -865,7 +892,7 @@ function renderFilterBar() {
   const cs = chips(flt).filter((c) => c.key !== "kind"), deck = work.setup.main.mode === "list";
   $("fCount").textContent = cs.length ? String(cs.length) : "";
   $("factive").innerHTML = cs.map((c) => `<button type="button" class="fchip" data-unf="${esc(c.key)}" aria-label="Remove filter ${esc(c.label)}">${esc(c.label)}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>`).join("")
-    + `<div class="fsum" id="fsum" hidden><span id="fn" role="status"></span>${deck ? `<button type="button" class="flink" id="fScope">${scopeAll ? "Only my deck" : "Search every card"}</button>` : ""}${isActive(flt) ? `<button type="button" class="flink" id="fClear">Clear filters</button>` : ""}</div>`;
+    + `<div class="fsum" id="fsum" hidden><span id="fn" role="status"></span>${deck && !work.setup.deckOnly ? `<button type="button" class="flink" id="fScope">${scopeAll ? "Only my deck" : "Search every card"}</button>` : ""}${isActive(flt) ? `<button type="button" class="flink" id="fClear">Clear filters</button>` : ""}</div>`;
 }
 function setFilter(f: Filter) { flt = f; syncFilterPanel(); renderSide(); }
 /** Changing the kind drops the filters that can't apply to it (a Spell has no ATK). */
@@ -908,7 +935,7 @@ const PULL_ALL = 30; // more targets than this (Nadir Servant: any monster) and 
 const fxActs = (p: Prompt | null): any[] => (!p || p.opponent ? [] : p.kind === "SELECT_IDLECMD" ? p.msg.activates : p.kind === "SELECT_CHAIN" ? p.msg.selects : []);
 /** Starts the check in a second worker when the latest position changed; a running one is dropped (the worker is replaced). */
 function scheduleFx() {
-  if (!st?.prompt || st.prompt.opponent || viewAt != null || work.setup.extra.mode !== "list" || !FX_KINDS.has(st.prompt.kind)) return;
+  if (work.setup.deckOnly || !st?.prompt || st.prompt.opponent || viewAt != null || work.setup.extra.mode !== "list" || !FX_KINDS.has(st.prompt.kind)) return;
   const key = JSON.stringify([effective(work.setup), work.log]);
   if (fx.key === key) return;
   fx = { key, list: null, done: false }; fxPicking = -1; fxChosen = [];
@@ -1141,7 +1168,7 @@ function renderPile() {
     const codes = [...n.keys()].sort(byKind), now = codes.filter((c) => byCode.has(c));
     f.cards = now.map((c) => ({ code: c, n: n.get(c), group: "Summonable now", hot: true, acts: byCode.get(c) }));
     // the real-duel check of every Extra Deck monster: what else this field can summon (cached per position, async)
-    if (idle && work.setup.extra.mode === "list") {
+    if (idle && work.setup.extra.mode === "list" && !work.setup.deckOnly) {
       const pr = summonsFor(effective(work.setup), shownLog()), r = settled.get(pr);
       if (r === undefined) {
         f.cards.push({ code: 0, group: "Also summonable", wait: true });
@@ -1151,7 +1178,7 @@ function renderPile() {
     }
     f.cards.push(...codes.filter((c) => !byCode.has(c)).sort((a, b) => ["Fusion", "Synchro", "Xyz", "Link"].indexOf(edKind(a)) - ["Fusion", "Synchro", "Xyz", "Link"].indexOf(edKind(b)) || byKind(a, b))
       .map((c) => ({ code: c, n: n.get(c), group: edKind(c) })));
-    if (!f.cards.length) f.empty = f.empty ?? "Your Extra Deck is empty. Add monsters in Deck (top bar), or from the search.";
+    if (!f.cards.length) f.empty = f.empty ?? (work.setup.deckOnly ? "Your deck has no Extra Deck." : "Your Extra Deck is empty. Add monsters in Deck (top bar), or from the search.");
   } else {
     // the Deck: a real list stacks its copies (×N); the every-card Deck only says what it is. Its order is never shown.
     const codes: number[] | null = P.deckCodes ?? null, n = new Map<number, number>();
@@ -1359,6 +1386,8 @@ document.addEventListener("click", async (e) => {
   if (b.id === "addOpp") return oppPop();
   if (b.id === "saveBtn") return EMBED ? embedSavePop() : savePop();
   if (b.id === "closeBtn") { embedClose(); return; }
+  if (b.id === "importBtn") { embed.bridge?.post({ type: "sim:import" }); return; }
+  if (b.id === "plansBtn") { embed.bridge?.post({ type: "sim:plans" }); return; }
   if (b.id === "saveEmbed") { await embedSave(); return; }
   if (b.id === "dealHand") { const d = [...embed.main].sort(() => Math.random() - 0.5).slice(0, 5); await changeSetup((s) => { s.hand = d; }, "Drawing 5…"); return; }
   if (b.id === "combosBtn") return combosPop();
@@ -1523,8 +1552,11 @@ document.addEventListener("error", (e) => {
 const embed = {
   bridge: null as Bridge | null, region: "TCG" as "TCG" | "OCG", name: "", main: [] as number[], extra: [] as number[],
   free: false, ownSetup: false, replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "",
+  /** What the host can do for you: "import" a deck, show the "plans". */
+  offers: [] as string[],
   loaded() { this.ready = true; if (this.opening) { const m = this.opening; this.opening = null; embedOpen(m); } },
 };
+const SIDE_FOOT = $("sideFoot").innerHTML;
 const snap = () => JSON.stringify([work.setup, work.log]);
 function embedDirty() {
   if (!embed.baseline) return;
@@ -1549,7 +1581,7 @@ function embedStart() {
 }
 const ids = (x: unknown) => (Array.isArray(x) ? x.filter((c) => Number.isInteger(c) && c > 0) : []) as number[];
 async function embedOpen(m: any) {
-  const free = m.mode === "free";
+  const only = m.cards === "deck", free = m.mode === "free" && !only;
   const deck = free ? { main: [], extra: [] } : { main: ids(m.deck?.main), extra: ids(m.deck?.extra) };
   const unknown = [...new Set([...deck.main, ...deck.extra].filter((c) => !rows.has(c)))];
   if (unknown.length) { embedFail("UNKNOWN_CARD", `The engine has no data for card(s) ${unknown.join(", ")}.`); return; }
@@ -1568,18 +1600,29 @@ async function embedOpen(m: any) {
   else { banlists = cards ? [{ format: embed.region, name: `${embed.region} (NoBinder)`, cards }] : []; banlistName = cards ? banlists[0].name : ""; }
   const setup: SimSetup = c ? structuredClone(c.setup) : { ...newSetup(), hand: [] };
   // the deck is NoBinder's: the combo replays on the deck as it is now (Extra Deck monsters the combo brought in stay)
+  let pulled: number[] = [];
   if (!own) {
     setup.main = { mode: "list", cards: [...deck.main] };
-    const pulled = setup.extra.mode === "list" ? setup.extra.cards.filter((x) => !deck.extra.includes(x)) : [];
+    pulled = setup.extra.mode === "list" ? setup.extra.cards.filter((x) => !deck.extra.includes(x)) : [];
     setup.extra = { mode: "list", cards: [...deck.extra, ...pulled], fusions: false };
   }
-  work = { id: "work", name: c ? String(c.name ?? m.name ?? "") : "", setup, log: c && Array.isArray(c.log) ? structuredClone(c.log) : [], updated: Date.now() };
+  const log: LogEntry[] = c && Array.isArray(c.log) ? structuredClone(c.log) : [];
+  // a combo that uses more than the deck still plays, it just can't be edited
+  const beyond = only && (own || pulled.length > 0 || !!deckOnlyProblem({ ...setup, deckOnly: true }, log));
+  setup.deckOnly = only && !beyond;
+  if (beyond) { embed.replay = true; document.body.classList.add("replay"); $("showExit").textContent = "Close"; }
+  document.body.classList.toggle("deckonly", only);
+  embed.offers = Array.isArray(m.offers) ? m.offers : [];
+  $("importBtn").hidden = !embed.offers.includes("import");
+  $("sideFoot").innerHTML = !only ? SIDE_FOOT : `A card you add joins your opening hand. Every card comes with the No Binder plan.${embed.offers.includes("plans") ? ` <button type="button" class="linkish" id="plansBtn">See plans</button>` : ""}`;
+  work = { id: "work", name: c ? String(c.name ?? m.name ?? "") : "", setup, log, updated: Date.now() };
   viewAt = null; st = null; fullSteps = [];
   embed.bridge?.post({ type: "sim:loading", phase: "deck", pct: 50 });
   await rebuild(c ? `Replaying ${work.name || "the combo"}…` : "Building the duel…");
   if (!st) { embedFail("ENGINE", lastError || "The engine failed to start."); return; }
   embed.baseline = snap(); embed.bridge?.post({ type: "sim:loading", phase: "deck", pct: 100 });
   if (embed.replay) { await showStart(); showPlay(false); }
+  if (beyond) toast("This combo uses cards from outside your deck, so it opens in replay.");
 }
 /** The Combo NoBinder stores: the engine's own setup and log (replayed on open), plus a readable summary of the end board. */
 async function embedCombo(name: string) {
