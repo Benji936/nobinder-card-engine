@@ -39,6 +39,37 @@ frame.onload = () => { try { watch(frame.contentDocument, "engine"); } catch (e)
 document.getElementById("sim").append(frame);
 const late = setTimeout(() => put("Engine ready", "no answer after 20 s", false), 20000);
 
+const open = (deck) => frame.contentWindow.postMessage({ type: "sim:open", v: 1, deck, format: { region: "TCG", banlist: null }, combo: null, mode: "edit", cards: "deck", offers: ["import"], locale: "en", name: "Discord test" }, location.origin);
+
+/** A .ydk list or a ydke:// link, as passcodes. The Side Deck is dropped. */
+function readDeck(text) {
+  text = text.trim();
+  if (/^ydke:\/\//i.test(text)) {
+    const [main, extra] = text.slice(7).split("!").map((b) => { const u = Uint8Array.from(atob(b), (c) => c.charCodeAt(0)); return [...new Uint32Array(u.buffer)]; });
+    return { main, extra: extra ?? [] };
+  }
+  const deck = { main: [], extra: [], side: [] };
+  let part = "main";
+  for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
+    if (/^#main|^#extra|^!side/.test(line)) part = line.slice(1);
+    else if (/^\d+$/.test(line)) deck[part].push(+line);
+  }
+  return { main: deck.main, extra: deck.extra };
+}
+const $ = (id) => document.getElementById(id);
+const showImport = () => { $("deckErr").textContent = ""; $("deck").showModal(); };
+$("import").onclick = showImport;
+$("file").onchange = async () => { const f = $("file").files[0]; if (!f) return; $("list").value = await f.text(); put("Choose a file", "works", true); };
+$("use").onclick = () => {
+  let deck;
+  try { deck = readDeck($("list").value); } catch { deck = { main: [] }; }
+  if (!deck.main.length) { $("deckErr").textContent = "No Main Deck cards found in this list."; return; }
+  $("deck").close();
+  rows.get("Engine error")?.parentNode.remove(); rows.delete("Engine error");
+  put("Imported deck", `${deck.main.length} Main, ${deck.extra.length} Extra`, true);
+  open(deck);
+};
+
 addEventListener("message", (e) => {
   if (e.origin !== location.origin) return;
   const m = e.data;
@@ -47,9 +78,10 @@ addEventListener("message", (e) => {
   if (m?.type === "sim:ready") {
     clearTimeout(late);
     put("Engine ready", secs(), true);
-    frame.contentWindow.postMessage({ type: "sim:open", v: 1, deck: { main: DECK, extra: [] }, format: { region: "TCG", banlist: null }, combo: null, mode: "edit", cards: "deck", offers: [], locale: "en", name: "Discord test" }, location.origin);
+    open({ main: DECK, extra: [] });
   }
-  if (m?.type === "sim:loading" && m.phase === "deck" && m.pct === 100) put("Field on screen", secs(), true);
+  if (m?.type === "sim:import") showImport();
+  if (m?.type === "sim:loading" && m.phase === "deck" && m.pct === 100 && !rows.has("Field on screen")) put("Field on screen", secs(), true);
   if (m?.type === "sim:dirty" && m.dirty && !rows.has("First change")) put("First change", secs(), true);
   if (m?.type === "sim:error") put("Engine error", `${m.code}: ${m.message}`, false);
 });

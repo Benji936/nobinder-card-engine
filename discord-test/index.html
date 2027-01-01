@@ -11,6 +11,8 @@
   td { padding: 4px 0; border-top: 1px solid #262a33; vertical-align: top; overflow-wrap: anywhere; } td:first-child { width: 45%; color: #aab0bd; }
   .ok { color: #7ddc9a; } .bad { color: #ff9a8f; }
   button { font: inherit; padding: 8px 12px; margin: 8px 0; } #probe { width: 100%; height: 190px; border: 0; }
+  dialog { width: min(420px, 90vw); box-sizing: border-box; background: #1c1f27; color: inherit; border: 1px solid #333844; border-radius: 8px; }
+  dialog label { display: block; margin: 8px 0 4px; } textarea { width: 100%; height: 160px; box-sizing: border-box; font: 12px/1.4 monospace; }
   @media (max-width: 800px) { body { flex-direction: column; } #sim { min-height: 55vh; } aside { width: auto; border-left: 0; } }
 </style>
 <div id="sim"></div>
@@ -18,8 +20,18 @@
   <h1>Simulator test</h1>
   <p>Wait for the field, play one card, then press the buttons below. Send a picture of this list.</p>
   <table id="out"></table>
+  <button id="import" type="button">Import deck</button>
   <button id="link" type="button">Open Source through Discord</button>
   <iframe id="probe" title="Button checks" sandbox="allow-scripts allow-same-origin allow-popups allow-modals allow-downloads" allow="clipboard-write" src="./buttons"></iframe>
 </aside>
+<dialog id="deck" aria-labelledby="deckTitle">
+  <form method="dialog">
+    <h1 id="deckTitle">Import deck</h1>
+    <label for="file">Choose a .ydk file</label><input id="file" type="file" accept=".ydk,.txt">
+    <label for="list">or paste a .ydk list or a ydke:// link</label><textarea id="list"></textarea>
+    <p id="deckErr" class="bad" role="alert"></p>
+    <button id="use" type="button">Use this deck</button> <button>Cancel</button>
+  </form>
+</dialog>
 <script type="module" src="./main.js"></script>
 </html>
