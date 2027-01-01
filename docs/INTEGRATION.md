@@ -39,6 +39,8 @@ Needs `public/data/` (`npm run data`).
   what the list holds: cards added from the search, Extra Deck monsters brought in). Ticked ones are sent in `adds`
   (`+ Main` or `+ Extra` is shown by card type; NoBinder places them by type). The iframe posts `sim:save` and waits for
   `sim:saved`: on `ok` it clears dirty, otherwise it shows `message` and keeps the form open.
+- **Banlist.** `format.banlist` is the list NoBinder pinned. Without one, a TCG deck plays on the newest list in the
+  engine's own data, and the top bar names it.
 - **Back** posts `sim:close`. NoBinder decides whether to ask about unsaved changes (it has `sim:dirty`).
 - **Restore.** `combo` in `sim:open` replays its `setup`+`log` on the deck as it is now (Extra Deck monsters the combo
   brought in are kept). If the deck changed and an answer no longer fits, the line stops there and says so.

@@ -912,7 +912,7 @@ function renderTop() {
   const s = work.setup;
   if (EMBED) $("embedName").textContent = embed.name || (embed.free ? "Combo simulator" : "Deck");
   if (EMBED && !embed.free) {
-    $("fmtStaticName").textContent = embed.ownSetup ? fmtLabel() : `${embed.region} · ${banlistName ? "banlist from your deck" : "no banlist"}`;
+    $("fmtStaticName").textContent = embed.ownSetup || banlists === allBanlists ? fmtLabel() : `${embed.region} · ${banlistName ? "banlist from your deck" : "no banlist"}`;
     $("embedName").title = `Main Deck ${s.main.mode === "list" ? s.main.cards.length : 0} · Extra Deck ${s.extra.mode === "list" ? s.extra.cards.length : 0} (from NoBinder)`;
     $("seed").textContent = String(s.seed);
     ($("undo") as HTMLButtonElement).disabled = !(viewAt ?? work.log.length);
@@ -1563,7 +1563,7 @@ document.addEventListener("error", (e) => {
 // ---------- embedded in NoBinder (embed.html, contract: docs/INTEGRATION.md) ----------
 const embed = {
   bridge: null as Bridge | null, region: "TCG" as "TCG" | "OCG", name: "", main: [] as number[], extra: [] as number[],
-  free: false, ownSetup: false, replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "",
+  free: false, ownSetup: false, replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "", sent: "",
   host: hostOptions({}),
   loaded() { this.ready = true; if (this.opening) { const m = this.opening; this.opening = null; embedOpen(m); } },
 };
@@ -1582,7 +1582,7 @@ function embedStart() {
     if (m.type === "sim:open") { if (embed.ready) embedOpen(m); else embed.opening = m; }
     else if (m.type === "sim:saved" && m.requestId === embed.saving) {
       embed.saving = "";
-      if (m.ok) { embed.baseline = snap(); embedDirty(); closePop(); toast("Combo saved"); }
+      if (m.ok) { embed.baseline = embed.sent; embedDirty(); closePop(); toast("Combo saved"); }
       else { const e = document.getElementById("saveErr"); if (e) e.textContent = String(m.message ?? "NoBinder couldn't save the combo."); else toast(String(m.message ?? "Not saved")); const sb = document.getElementById("saveEmbed") as HTMLButtonElement | null; if (sb) sb.disabled = false; }
     }
   });
@@ -1613,6 +1613,7 @@ async function embedOpen(m: any) {
   // a combo made in free mode keeps its own deck and banlist wherever it is opened: its steps were made on them
   const own = free || c?.free === true;
   if (own) { banlists = allBanlists; banlistName = c?.free && typeof c.banlist === "string" && allBanlists.some((b) => b.name === c.banlist) ? c.banlist : defaultBanlist; }
+  else if (!cards && embed.region === "TCG") { banlists = allBanlists; banlistName = defaultBanlist; } // the host sent no list: the newest one here
   else { banlists = cards ? [{ format: embed.region, name: `${embed.region} (NoBinder)`, cards }] : []; banlistName = cards ? banlists[0].name : ""; }
   const setup: SimSetup = c ? structuredClone(c.setup) : { ...newSetup(), hand: [] };
   // the deck is NoBinder's: the combo replays on the deck as it is now (Extra Deck monsters the combo brought in stay)
@@ -1674,6 +1675,7 @@ async function embedSave() {
   ($("saveEmbed") as HTMLButtonElement).disabled = true;
   work.name = name;
   const combo = await embedCombo(name);
+  embed.sent = snap(); // steps made while NoBinder saves are not in it
   embed.saving = `save-${Date.now().toString(36)}`;
   embed.bridge.post({ type: "sim:save", requestId: embed.saving, combo, adds });
 }
