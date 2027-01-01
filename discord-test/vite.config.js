@@ -1,0 +1,1 @@
+export default { base: "./", build: { target: "es2022", assetsDir: "probe", emptyOutDir: true, rollupOptions: { input: { index: "discord-test/index.html", buttons: "discord-test/buttons.html" } } } };
