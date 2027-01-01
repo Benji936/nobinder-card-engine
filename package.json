@@ -13,6 +13,7 @@
     "dev:embed": "vite --port 5175 --strictPort",
     "dev:embed-host": "vite demo-embed --port 5176 --strictPort",
     "build": "vite build && node --experimental-strip-types --no-warnings scripts/split-scripts.ts dist/data",
+    "build:discord": "node --experimental-strip-types --no-warnings scripts/build-discord.ts",
     "typecheck": "tsc -p .",
     "index": "node --experimental-strip-types --no-warnings scripts/build-index.ts",
     "banlists": "python scripts/build-banlists.py",

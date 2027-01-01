@@ -9,7 +9,7 @@ import { deckOnlyProblem } from "../engine/deckonly.ts";
 import { ATTRS, FRAMES, RACES as RACE_BITS, SUBS, TRAITS, archIndex, chips, empty, isActive, matches, toggle, without, type Filter } from "./filter.ts";
 import { cardImage, cardThumb, installThumbFallback } from "../images.ts";
 import { stepWindows, windowSummary, shortName } from "./interrupts.ts";
-import { actOf, connect, outsideCards, parseOrigins, zonesOf, type Bridge, type ComboStep } from "./embed.ts";
+import { actOf, connect, hostOptions, outsideCards, parseOrigins, zonesOf, type Bridge, type ComboStep } from "./embed.ts";
 installThumbFallback();
 /** embed.html: NoBinder's deck in a cross-origin iframe (src/sim/embed.ts). The deck and format are locked, saves go to the parent. */
 const EMBED = document.body.hasAttribute("data-embed");
@@ -1228,6 +1228,18 @@ function openPop(html: string, anchor: HTMLElement, mount?: (el: HTMLElement) =>
   (pop.querySelector("input,select,button") as HTMLElement | null)?.focus();
 }
 function closePop() { pop.hidden = true; }
+/** confirm(), as the page's own dialog: a frame inside Discord shows no browser question boxes. */
+function askYes(title: string, text: string, yes: string): Promise<boolean> {
+  return new Promise((done) => {
+    const d = document.createElement("dialog");
+    d.className = "vid"; d.setAttribute("aria-labelledby", "askT");
+    d.innerHTML = `<h2 id="askT">${esc(title)}</h2><p>${esc(text)}</p><div class="row"><button type="button" class="btn" data-a="">Cancel</button><button type="button" class="btn gold" data-a="yes">${esc(yes)}</button></div>`;
+    d.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-a]"); e.stopPropagation(); if (b) d.close(b.dataset.a); });
+    d.addEventListener("keydown", (e) => e.stopPropagation()); // the page's own shortcuts stay out of it
+    d.addEventListener("close", () => { d.remove(); done(d.returnValue === "yes"); });
+    document.body.append(d); d.showModal();
+  });
+}
 
 // format = which game (TCG, OCG…); banlist = the dated list applied within it. Master Duel and Genesys have no list in the data.
 const NO_LIST_FORMATS = ["Master Duel", "Genesys"];
@@ -1397,7 +1409,7 @@ document.addEventListener("click", async (e) => {
   if (b.id === "sideClose" || b.id === "sideOpen") { setSide(b.id === "sideOpen"); return; }
   if (b.id === "autoPos") { ui.autoPos = !ui.autoPos; saveUi(); renderAutoPos(); if (!document.body.classList.contains("busy")) await autoPosition(); return; }
   if (b.id === "toRefill") { await toRefill(); return; }
-  if (b.id === "restart") { if (!work.log.length || confirm(`Restart the turn? Your ${work.log.length} answers are dropped (cards you added stay in your hand). Save the combo first to keep them.`)) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...work.log.flatMap((l) => l.extra ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
+  if (b.id === "restart") { if (!work.log.length || await askYes("Restart the turn?", `Your ${work.log.length} answers are dropped (cards you added stay in your hand).${EMBED && !embed.host.save ? "" : " Save the combo first to keep them."}`, "Restart")) { work.setup.hand.push(...work.log.flatMap((l) => l.adds ?? [])); if (work.setup.extra.mode === "list") work.setup.extra.cards.push(...work.log.flatMap((l) => l.extra ?? [])); work.log = []; viewAt = null; await rebuild("Restarting…"); } return; }
   // popovers
   if (b.dataset.close != null) { closePop(); return; }
   if (b.dataset.fmt) {
@@ -1434,7 +1446,7 @@ document.addEventListener("click", async (e) => {
     work.name = name; save(); closePop(); renderTop(); toast(existing ? "Combo updated" : "Combo saved"); return;
   }
   if (b.dataset.open) { const c = combos.find((x) => x.id === b.dataset.open); if (c) { work = { ...structuredClone(c), id: "work" }; viewAt = null; closePop(); await rebuild(`Opening ${c.name}…`); } return; }
-  if (b.dataset.delcombo) { const c = combos.find((x) => x.id === b.dataset.delcombo); if (c && confirm(`Delete “${c.name}”? This can't be undone.`)) { combos = combos.filter((x) => x !== c); save(); combosPop(); renderTop(); } return; }
+  if (b.dataset.delcombo) { const c = combos.find((x) => x.id === b.dataset.delcombo); if (c && await askYes(`Delete “${c.name}”?`, "This can't be undone.", "Delete")) { combos = combos.filter((x) => x !== c); save(); combosPop(); renderTop(); } return; }
   if (b.id === "newCombo") { work = { id: "work", name: "", setup: { ...newSetup(), extra: work.setup.extra.mode === "list" ? { ...work.setup.extra, fusions: true } : work.setup.extra, main: work.setup.main }, log: [], updated: Date.now() }; viewAt = null; closePop(); await rebuild("Starting from an empty hand…"); return; }
 });
 document.addEventListener("input", (e) => {
@@ -1552,8 +1564,7 @@ document.addEventListener("error", (e) => {
 const embed = {
   bridge: null as Bridge | null, region: "TCG" as "TCG" | "OCG", name: "", main: [] as number[], extra: [] as number[],
   free: false, ownSetup: false, replay: false, baseline: "", dirty: false, opening: null as any, ready: false, saving: "",
-  /** What the host can do for you: "import" a deck, show the "plans". */
-  offers: [] as string[],
+  host: hostOptions({}),
   loaded() { this.ready = true; if (this.opening) { const m = this.opening; this.opening = null; embedOpen(m); } },
 };
 const SIDE_FOOT = $("sideFoot").innerHTML;
@@ -1576,6 +1587,11 @@ function embedStart() {
     }
   });
   if (!embed.bridge) { lastError = "This page runs inside NoBinder's deck builder."; return; }
+  // where a new tab is not ours to open (a Discord activity), the host opens the Source link
+  document.querySelector("[data-source-link]")?.addEventListener("click", (e) => {
+    const a = (e.target as HTMLElement).closest("a");
+    if (a && embed.host.offers.includes("links")) { e.preventDefault(); embed.bridge?.post({ type: "sim:link", url: a.href }); }
+  });
   embed.bridge.post({ type: "sim:ready" });
   embed.bridge.post({ type: "sim:loading", phase: "engine", pct: 0 });
 }
@@ -1612,9 +1628,10 @@ async function embedOpen(m: any) {
   setup.deckOnly = only && !beyond;
   if (beyond) { embed.replay = true; document.body.classList.add("replay"); $("showExit").textContent = "Close"; }
   document.body.classList.toggle("deckonly", only);
-  embed.offers = Array.isArray(m.offers) ? m.offers : [];
-  $("importBtn").hidden = !embed.offers.includes("import");
-  $("sideFoot").innerHTML = !only ? SIDE_FOOT : `A card you add joins your opening hand. Every card comes with the No Binder plan.${embed.offers.includes("plans") ? ` <button type="button" class="linkish" id="plansBtn">See plans</button>` : ""}`;
+  embed.host = hostOptions(m);
+  $("importBtn").hidden = !embed.host.offers.includes("import");
+  $("saveBtn").hidden = !embed.host.save; $("showVideo").hidden = !embed.host.video;
+  $("sideFoot").innerHTML = !only ? SIDE_FOOT : `A card you add joins your opening hand. Every card comes with the No Binder plan.${embed.host.offers.includes("plans") ? ` <button type="button" class="linkish" id="plansBtn">See plans</button>` : ""}`;
   work = { id: "work", name: c ? String(c.name ?? m.name ?? "") : "", setup, log, updated: Date.now() };
   viewAt = null; st = null; fullSteps = [];
   embed.bridge?.post({ type: "sim:loading", phase: "deck", pct: 50 });
@@ -1643,7 +1660,7 @@ function embedOutside(): [number, number, boolean][] {
   return [...n].map(([c, k]) => [c, k, !!(typ(c) & EXTRA_T)]);
 }
 function embedSavePop() {
-  const outside = embed.free || embed.ownSetup ? [] : embedOutside();
+  const outside = embed.free || embed.ownSetup || !embed.host.adds ? [] : embedOutside();
   openPop(`<h3>Save combo</h3><p>Saves your hand${work.setup.deckOnly ? "" : ", the opponent's cards"} and all ${work.log.length} answers ${embed.free ? "to one of your decks in NoBinder: you pick the deck next" : "to this deck in NoBinder"}.</p>
     <label for="cname">Name</label><input id="cname" type="text" value="${esc(work.name || embed.name || "Combo")}">
     ${outside.length ? `<span class="lbl">Cards from outside your deck</span><p class="small muted">Tick the ones to add to your deck list.</p><ul class="savepick">${outside.map(([c, k, x]) => `<li><label><input type="checkbox" data-addcard="${c}" data-n="${k}">${img(c, 22, 32)}<span>${esc(nm(c))}${k > 1 ? ` ×${k}` : ""}</span></label><span class="small muted">+ ${x ? "Extra" : "Main"}</span></li>`).join("")}</ul>` : ""}

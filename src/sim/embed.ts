@@ -70,6 +70,15 @@ export function guessParent(allowed: string[], hints: { ancestor?: string | null
   return null;
 }
 
+/**
+ * What the host of a `sim:open` offers. `offers` names what it can do ("import", "plans", "links"); the others are on
+ * unless it says false: `save`, `deckAdds` (the save form's "add to your deck" ticks) and `video`.
+ */
+export const hostOptions = (m: any) => ({
+  offers: (Array.isArray(m.offers) ? m.offers : []).filter((x: unknown) => typeof x === "string") as string[],
+  save: m.save !== false, adds: m.deckAdds !== false, video: m.video !== false,
+});
+
 export interface Bridge { post(m: { type: string; [k: string]: unknown }): void; readonly parent: string | null }
 
 /**

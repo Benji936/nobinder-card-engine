@@ -1,7 +1,9 @@
 // The embed's pure helpers (src/sim/embed.ts): NoBinder zone keys, step kinds, cards from outside the deck, origins.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actOf, guessParent, originAllowed, outsideCards, parseOrigins, zonesOf } from "../src/sim/embed.ts";
+import { actOf, guessParent, hostOptions, originAllowed, outsideCards, parseOrigins, zonesOf } from "../src/sim/embed.ts";
+import { discordHeaders } from "../scripts/build-discord.ts";
+import { readFileSync } from "node:fs";
 
 test("board → NoBinder zone keys and positions", () => {
   const mon = (code: number, position: number) => ({ code, position });
@@ -55,4 +57,29 @@ test("origins: https://*.<suffix> matches one label of a Pages preview, nothing 
   assert.equal(originAllowed(["https://*.localhost"], "http://x.localhost"), false);
   assert.equal(guessParent(allowed, { referrer: "https://555790b8.nobinder.pages.dev/en/decks/1" }), "https://555790b8.nobinder.pages.dev");
   assert.equal(guessParent(allowed, { referrer: "https://555790b8.nobinder.pages.dev.evil.com/" }), null);
+});
+
+test("sim:open: a host that says nothing keeps every button it had", () => {
+  assert.deepEqual(hostOptions({}), { offers: [], save: true, adds: true, video: true });
+  assert.deepEqual(hostOptions({ offers: ["import", 3, "links"] }).offers, ["import", "links"]);
+});
+
+test("sim:open: a host can leave out saving, deck changes and the video", () => {
+  assert.deepEqual(hostOptions({ save: false, deckAdds: false, video: false }), { offers: [], save: false, adds: false, video: false });
+});
+
+test("Discord: one activity may speak to the engine, not every Discord app", () => {
+  assert.equal(originAllowed(["https://123.discordsays.com"], "https://123.discordsays.com"), true);
+  assert.equal(originAllowed(["https://123.discordsays.com"], "https://124.discordsays.com"), false);
+});
+
+test("Discord: only who may frame the engine changes in the headers", () => {
+  const before = readFileSync(new URL("../public/_headers", import.meta.url), "utf8"), after = discordHeaders(before, "123");
+  const csp = after.split("\n").filter((l) => l.includes("frame-ancestors") && !l.startsWith("#"));
+  assert.deepEqual(csp, ["  Content-Security-Policy: frame-ancestors https://123.discordsays.com https://shell.123.discordsays.com https://discord.com https://*.discord.com"]);
+  assert.doesNotMatch(after, /\*\.discordsays\.com/);
+  const rest = (t: string) => t.split("\n").filter((l) => !l.trim().startsWith("Content-Security-Policy"));
+  assert.deepEqual(rest(after), rest(before));
+  assert.throws(() => discordHeaders(before, "123 https://evil.example"), /application id/);
+  assert.throws(() => discordHeaders("/*\n", "123"), /frame-ancestors/);
 });
