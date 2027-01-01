@@ -30,13 +30,17 @@ Needs `public/data/` (`npm run data`).
   This is a plan rule for the host's screen, not a security boundary: `sim.html` is public and has every card.
 - **Buttons the host can offer** (`offers` in `sim:open`): `"import"` shows Import deck in the top bar and posts
   `sim:import`; `"plans"` shows See plans under the deck-only search and posts `sim:plans`. The host answers an import
-  with a new `sim:open`.
+  with a new `sim:open`. `"links"`: a click on the Source link posts `sim:link {url}` and the host opens it (Discord).
+- **What a host can leave out** of `sim:open`, each on unless `false`: `save` (the Save combo button), `deckAdds` (the
+  save form's "add to your deck" ticks: `adds` is then always `[]`), `video` (the video button in Show).
 - **Loading.** The deck's own scripts and the shared ones load first (`data/s/<hash>/`); any other script the core asks
   for is fetched when it asks. "Show"-type checks on every card load the whole set in the background.
 - **Save** (top bar) opens a small form: the name, and the cards the combo uses beyond the deck list (each copy over
   what the list holds: cards added from the search, Extra Deck monsters brought in). Ticked ones are sent in `adds`
   (`+ Main` or `+ Extra` is shown by card type; NoBinder places them by type). The iframe posts `sim:save` and waits for
   `sim:saved`: on `ok` it clears dirty, otherwise it shows `message` and keeps the form open.
+- **Banlist.** `format.banlist` is the list NoBinder pinned. Without one, a TCG deck plays on the newest list in the
+  engine's own data, and the top bar names it.
 - **Back** posts `sim:close`. NoBinder decides whether to ask about unsaved changes (it has `sim:dirty`).
 - **Restore.** `combo` in `sim:open` replays its `setup`+`log` on the deck as it is now (Extra Deck monsters the combo
   brought in are kept). If the deck changed and an answer no longer fits, the line stops there and says so.
@@ -72,7 +76,15 @@ Needs `public/data/` (`npm run data`).
 ### Iframe attributes NoBinder should use
 
 `sandbox="allow-scripts allow-same-origin allow-popups allow-modals"`: scripts and the worker, Cache Storage (same
-origin is the engine's, not NoBinder's), the Source link opens a new tab, and "Restart turn" uses `confirm()`.
+origin is the engine's, not NoBinder's) and the Source link opens a new tab. Nothing uses `confirm()` any more.
+
+### Inside a Discord activity
+
+`npm run build:discord -- <application id>` builds for one activity; deploy `dist/` to its own branch address. In the
+Developer Portal, map `/engine` to that address and `/img` to the card image bucket, before `/`. The activity frames
+`/.proxy/engine/embed` (not `embed.html`: Pages redirects it and the prefix is lost). Engine and activity then share one
+origin. Checked in Discord's desktop app on 2027-01-01: WebAssembly, the worker, images and Cache Storage work;
+`confirm()` and the clipboard are blocked.
 
 ### Deploy (Cloudflare Pages)
 
