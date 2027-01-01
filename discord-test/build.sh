@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in
   local) ID=""; ORIGIN=http://localhost:5190; ANCESTORS="$ORIGIN" ;;
   ''|*[!0-9]*) echo "usage: $0 <application id>|local" >&2; exit 1 ;;
-  *) ID=$1; ORIGIN=https://$1.discordsays.com; ANCESTORS="$ORIGIN https://discord.com https://canary.discord.com https://ptb.discord.com" ;;
+  *) ID=$1; ORIGIN=https://$1.discordsays.com; ANCESTORS="$ORIGIN https://shell.$1.discordsays.com https://discord.com https://*.discord.com" ;;
 esac
 BASE=${BASE:-/.proxy/engine/}; IMG=${IMG:-/.proxy/img}
 [ -d node_modules/@discord/embedded-app-sdk ] || npm install --no-save --no-audit --no-fund @discord/embedded-app-sdk@2.5.0
